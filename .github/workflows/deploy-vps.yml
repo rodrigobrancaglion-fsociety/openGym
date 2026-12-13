@@ -53,7 +53,7 @@ jobs:
             api scripts docker-compose.vps.yml | ssh vps "set -euo pipefail; mkdir -p ${TARGET_DIR}; tar -xzf - -C ${TARGET_DIR}"
 
       - name: Deploy Docker Compose on VPS
-        run: ssh vps "bash ${TARGET_DIR}/scripts/deploy.sh"
+        run: ssh vps "bash ${TARGET_DIR}/scripts/vps/build.sh"
 
       - name: Cleanup SSH key
         if: always()
