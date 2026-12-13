@@ -1,0 +1,19 @@
+# openGym short-link Worker. Deploy from this folder: npx wrangler deploy
+#
+# Setup (once):
+#   1. Create the KV namespace opengym-links in the dashboard (done) and copy its ID.
+#   2. Paste the ID below in place of REPLACE_WITH_KV_ID.
+#   3. npx wrangler secret put OPENGYM_KEY   (type the key you want the openGym server to use)
+#
+# The route gym.rodrigobrancaglion.dev/wk/* was added in the dashboard (Settings → Domains & Routes).
+# Keep it there, so the route is not declared twice.
+#
+# Location: cloudflare/worker/shortlink/
+
+name = "opengym-wk"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[kv_namespaces]]
+binding = "LINKS"
+id = "6a22205d82da4ced8c9e6acd9ef9c246"

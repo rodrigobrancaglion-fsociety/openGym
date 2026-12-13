@@ -228,12 +228,20 @@ Strava hands out one API application per Strava account, so every server needs i
    STRAVA_CLIENT_ID=12345
    STRAVA_CLIENT_SECRET=…
    ```
-3. Restart the api container. The card shows for everyone on the server.
+3. Optional: for strength workouts with their full set list (the muscle map and the exercise list on
+   Strava), add `STRAVA_FEATURE_VERSION=2` to `.env`. For V3 (V2 + photo upload, when available),
+   use `STRAVA_FEATURE_VERSION=3`. Without it (or set to `1`), strength workouts use the legacy
+   text description only, no muscle map. It is a switch: remove the line or set to `1` and restart
+   to turn it off. The same goes for `CLOUDFLARE_SHORTLINK_KEY`, optional: when set, the Strava
+   description ends with a short link to the workout (see `docs/CLOUDFLARE_SHORTLINK.md`).
+   Without it, no link line is added.
+4. Restart the api container. The card shows for everyone on the server.
+5. Upgrades of the Strava upload: the versions (V1 original, V2 structured strength upload, V3 photo,
+   when available), with their switches and how to go back, are in `docs/STRAVA.md`.
 
 A new Strava app is limited to one athlete (its owner) until Strava reviews it ("Athlete capacity"
-on the app page). For a family server, ask Strava to raise it. openGym asks for the
-`activity:write` scope only, never reads activities, and has no webhook subscription (an app gets
-one, and yours may already use it).
+on the app page). For a family server, ask Strava to raise it. openGym asks for the `activity:read` and `activity:write` scopes (the photo upload needs the read one),
+and has no webhook subscription (an app gets one, and yours may already use it).
 
 ## For self-hosters
 

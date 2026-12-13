@@ -18,10 +18,14 @@
  * `fetchFn` is the network, injectable for the tests: (url, { method, headers, body }) →
  * { status, json() }. */
 
+import { deliverV2 } from './strava_v2.js';
+import { shareLinkFor } from '../shortlink.js';
+import { buildRoutineBundle } from '../share/routine-bundle.js';
+
 export const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const TOKEN_URL = 'https://www.strava.com/oauth/token';
 export const ACTIVITY_URL = 'https://www.strava.com/api/v3/activities';
-export const SCOPE = 'activity:write';
+export const SCOPE = 'activity:read,activity:write';
 const TIMEOUT_MS = 15_000;
 // Strava's own limits are 100 requests per 15 minutes and 1000 a day per application; the
 // instance stays well under them, a profile further still.
@@ -210,7 +214,8 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
       const fail = (status, code, message) => { throw Object.assign(new Error(message), { status, code }); };
       if (query.error) fail(400, 'denied', 'Strava was not given access.');
       const granted = String(query.scope || '').split(/[\s,]+/);
-      if (!granted.includes(SCOPE)) fail(400, 'scope', 'Strava has to be allowed to upload activities. Connect again and leave that box ticked.');
+      const needed = SCOPE.split(',');
+      if (!needed.every(s => granted.includes(s))) fail(400, 'scope', 'Strava has to be allowed to upload activities. Connect again and leave that box ticked.');
       if (!query.code) fail(400, 'code', 'Strava sent no code back.');
       let r;
       try { r = await call(fetchFn, TOKEN_URL, { client_id: clientId, client_secret: clientSecret, code: String(query.code).slice(0, 200), grant_type: 'authorization_code' }); }
@@ -244,6 +249,22 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
         // "Send test" checks the sign-in without posting an activity nobody did.
         const r = await refresh(reveal, reseal);
         return r.error || { ok: true, status: 200 };
+      }
+      // Strava V2/V3 (strava_v2.js): structured strength upload with sets. Off unless STRAVA_FEATURE_VERSION=2 or 3.
+      const stravaVersion = env.STRAVA_FEATURE_VERSION || '1';
+      if ((stravaVersion === '2' || stravaVersion === '3') && info.strength === 'on' && (w?.exercises || []).some(e => (e.sets || []).length)) {
+        // The share link's routine, built here from the workout (no app-side data needed).
+        const shareUrl = await shareLinkFor(buildRoutineBundle(w, { unit: w.unit, from: w.sharerName }), { env, fetchFn });
+        return deliverV2(w, {
+          workoutId: w?.id, name: w?.name, fetchFn, now, shareUrl,
+          utcOffsetSec: Number(info.utcOffsetSec) || Number(env.STRAVA_UTC_OFFSET_SEC) || 0,
+          getToken: async () => {
+            const t = reveal('access');
+            if (t && Number(reveal('expires')) - now() > 120_000) return t;
+            const r = await refresh(reveal, reseal);
+            return r.error ? null : r.access;
+          },
+        });
       }
       const act = activityFor(w, { strength: info.strength === 'on' });
       if (!act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };

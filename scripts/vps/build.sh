@@ -8,8 +8,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 compose() { docker compose -f docker-compose.vps.yml "$@"; }
 
 # Runtime secrets live in .env on the VPS. Compose reads it automatically.
-if [ ! -f .env ] || ! grep -q '^TUNNEL_TOKEN=' .env; then
-  echo "ERROR: $(pwd)/.env must define TUNNEL_TOKEN on VPS!" >&2
+if [ ! -f .env ] || ! grep -q '^CLOUDFLARE_TUNNEL_TOKEN=' .env; then
+  echo "ERROR: $(pwd)/.env must define CLOUDFLARE_TUNNEL_TOKEN on VPS!" >&2
   exit 1
 fi
 
