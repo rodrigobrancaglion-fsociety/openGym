@@ -528,7 +528,7 @@ function writeStateAs(uid, fn, { skipIf = null } = {}) {
 // token's PUT /api/token/data (tokens.js). `cur` is the stored document, `state` the one to store
 // (mutated), `overRead` whether the writer sent the revision it read and it is the current one.
 // → { status, body } for the answer.
-function commitState(uid, cur, state, { overRead = false, stamped = false } = {}) {
+function commitState(uid, cur, state, { overRead = false, stamped = false, userName = '' } = {}) {
   const curRev = cur?._rev || 0;
   // The workout running on the device is never stored, but its start is news to a webhook that
   // asked for workout.started (#1152): kept aside for the integrations below.
@@ -583,7 +583,7 @@ function commitState(uid, cur, state, { overRead = false, stamped = false } = {}
   }
   // A finished workout, a record or a weigh-in the profile's integrations asked to hear about:
   // queued for delivery (integrations/outbox.js), never sent from inside this request.
-  try { integrations.onStateWrite(uid, cur, state, { active: running }); } catch (e) { console.error('integrations onStateWrite', e); }
+  try { integrations.onStateWrite(uid, cur, state, { active: running, userName }); } catch (e) { console.error('integrations onStateWrite', e); }
   return { status: 200, body: { ok: true, ts: state._ts || null, rev: curRev + 1, wid: state._wid } };
 }
 // Missed-workout nudge (nudge.js): opt-in on top of the reminder, so it needs everything the
@@ -3139,7 +3139,7 @@ const routes = {
       for (const k of ['workouts', 'routines']) if (Array.isArray(next[k])) next[k] = records(next[k]);
       const wait = TOKEN_WRITES.take(t.row.id);
       if (wait) return tooMany(res, wait);
-      const done = commitState(t.user.id, cur, next, { overRead: true, stamped: false });
+      const done = commitState(t.user.id, cur, next, { overRead: true, stamped: false, userName: t.user.name || '' });
       if (done.status === 200) {
         audit(req, 'token.write', { user: t.user, msg: `${t.row.name}: ${merged.touched.join(', ')}` });
         for (const cat of merged.touched) {
@@ -3257,7 +3257,7 @@ const routes = {
         (body.baseRev != null && typeof body.baseWid === 'string' && cur?._wid && body.baseWid !== cur._wid)) {
       return json(res, 409, { error: 'conflict', rev: curRev, state: forClient(cur) });
     }
-    const done = commitState(user.id, cur, body.state, { overRead: body.baseRev != null && body.baseRev === curRev, stamped: body.stamped === true });
+    const done = commitState(user.id, cur, body.state, { overRead: body.baseRev != null && body.baseRev === curRev, stamped: body.stamped === true, userName: user.name || '' });
     json(res, done.status, done.body);
   },
 
