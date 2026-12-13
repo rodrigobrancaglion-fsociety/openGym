@@ -253,14 +253,16 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     },
 
     /** After a stored PUT /api/data: queue what the profile's connections asked to hear about. */
-    onStateWrite(uid, prev, next) {
+    // `running`: the workout in progress on the device that pushed (never stored), for workout.started.
+    // `userName`: the user's profile name, for events that need it (e.g., Strava share links).
+    onStateWrite(uid, prev, next, { active: running = null, userName = '' } = {}) {
       if (!active || !store.has(uid)) return 0;
       // Settings → Modules: Integrations off pauses every connection (nothing is queued meanwhile,
       // nothing is disconnected). Switched back on, the next new event goes out as usual.
       if (next?.modules?.integrations === false) return 0;
       const conns = store.list(uid).filter(r => providers[r.provider] && !r.paused);
       if (!conns.length) return 0;
-      const evs = detectEvents(prev, next, { now: now() });
+      const evs = detectEvents(prev, next, { now: now(), active: running });
       let n = 0;
       for (const ev of evs) {
         for (const c of conns) {
@@ -268,7 +270,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
           const eid = newId('evt');
           const r = outbox.enqueue({
             id: eid, key: `${c.provider}:${uid}:${c.id}:${ev.type}:${ev.entity}`, uid, conn: c.id, provider: c.provider, ev: ev.type,
-            payload: envelope({ id: eid, type: ev.type, data: eventData(ev, next), at: ev.at }),
+            payload: envelope({ id: eid, type: ev.type, data: eventData(ev, next, userName), at: ev.at }),
           });
           if (r === 'queued') n++;
           else if (r === 'full') settle(uid, c.id, ev.type, { ok: false, msg: 'Too much waiting to be sent, this one was skipped.' }, false);

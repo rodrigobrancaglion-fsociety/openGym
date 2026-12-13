@@ -29,6 +29,12 @@ want. Run them from the repository root with Node 22 unless noted.
 Frontend-only helpers (locale checks, bundle size, the service worker stamp) live in
 `frontend/scripts/`, and the API's in `api/scripts/`.
 
+## VPS deployment
+
+| Script | What it does |
+|---|---|
+| `vps/build.sh` | Remote deploy script. Runs on the VPS, called by GitHub Actions. Pulls pre-built images, builds custom services, recreates changed containers, prunes dangling images. Reads `CLOUDFLARE_TUNNEL_TOKEN` from `.env` on the VPS. |
+
 ## Release machine only
 
 These touch the licensed full-size animations, which never go into the repository or CI. They

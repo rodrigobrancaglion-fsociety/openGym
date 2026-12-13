@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the static copy of opengym.ch that Cloudflare serves while the homelab is down.
 # Same layout as the nginx site (see website/README.md): website/ + img/ + icons + demo/.
-# Output: dist/ (uploaded as the Worker's static assets, cloudflare/wrangler.jsonc)
+# Output: dist/ (uploaded as the Worker's static assets, cloudflare/failover/wrangler.jsonc)
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 rm -rf dist && mkdir -p dist
 cp -r website/. dist/
