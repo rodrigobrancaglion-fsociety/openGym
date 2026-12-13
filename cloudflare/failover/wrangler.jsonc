@@ -1,13 +1,13 @@
 // Failover for opengym.ch: a timer that puts this Worker in front of opengym.ch only while the
-// homelab is down (see worker.js). Built by cloudflare/build.sh, deployed by Workers Builds with:
-//   npx wrangler deploy -c cloudflare/wrangler.jsonc
+// homelab is down (see worker.js). Built by cloudflare/failover/build.sh, deployed by Workers Builds with:
+//   npx wrangler deploy -c cloudflare/failover/wrangler.jsonc
 // Secret (dashboard → opengym → Settings → Variables and Secrets): CF_API_TOKEN
 {
   "name": "opengym",
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
   "assets": {
-    "directory": "../dist",
+    "directory": "../../dist",
     "binding": "ASSETS",
     // while the route exists the Worker must run first, so it can still prefer the homelab
     "run_worker_first": true

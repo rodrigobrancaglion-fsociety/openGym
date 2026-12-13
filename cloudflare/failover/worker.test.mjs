@@ -1,4 +1,4 @@
-// node --test cloudflare/worker.test.mjs
+// node --test cloudflare/failover/worker.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { failover, homelabUp } from './worker.js'
