@@ -104,7 +104,7 @@ function setOut(s) {
 }
 const done = s => (s?.sides ? s.sides.L?.done === true || s.sides.R?.done === true : s?.done === true);
 
-export function workoutPayload(w, doc) {
+export function workoutPayload(w, doc, userName = '') {
   const exercises = list(w.entries).slice(0, MAX_EXERCISES).map(e => ({
     id: String(e.id).slice(0, 40),
     name: exerciseName(e.id, doc),
@@ -132,6 +132,8 @@ export function workoutPayload(w, doc) {
     exercises,
     records: (Array.isArray(w.prs) ? w.prs : []).slice(0, MAX_EXERCISES).map(id => ({ id: String(id).slice(0, 40), name: exerciseName(id, doc) })),
     ...(text(w.note, NOTE_MAX) ? { note: text(w.note, NOTE_MAX) } : {}),
+    // Sender's name for the share link ("from"), from the user's profile name.
+    ...(text(userName, 60) ? { sharerName: text(userName, 60) } : {}),
   };
 }
 
@@ -167,9 +169,9 @@ function startedPayload(a, doc) {
 }
 
 /** The `data` of an event, as a receiver gets it. */
-export function eventData(ev, doc) {
+export function eventData(ev, doc, userName = '') {
   if (ev.type === 'workout.started') return { workout: startedPayload(ev.data, doc) };
-  if (ev.type === 'workout.finished') return { workout: workoutPayload(ev.data, doc) };
+  if (ev.type === 'workout.finished') return { workout: workoutPayload(ev.data, doc, userName) };
   if (ev.type === 'workout.pr') return recordsPayload(ev.data, doc);
   if (ev.type === 'weighin.logged') return { weighin: weighinPayload(ev.data, doc) };
   return {};

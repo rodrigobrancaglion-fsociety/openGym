@@ -18,6 +18,10 @@
  * `fetchFn` is the network, injectable for the tests: (url, { method, headers, body }) →
  * { status, json() }. */
 
+import { deliverStructuredWorkout, descriptionWithLink } from './strava-workout-structured.js';
+import { shareLinkFor } from '../share/cloudflare-shortlinks.js';
+import { buildRoutineBundle } from '../share/routine-bundle.js';
+
 export const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const TOKEN_URL = 'https://www.strava.com/oauth/token';
 export const ACTIVITY_URL = 'https://www.strava.com/api/v3/activities';
@@ -259,8 +263,27 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
         const r = await refresh(reveal, reseal);
         return r.error || { ok: true, status: 200 };
       }
-      const act = activityFor(w, { strength: info.strength === 'on' });
-      if (!act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };
+      // Strength uploads use the structured format whenever the user enabled them.
+      // The short link is optional: shareLinkFor returns null unless the Worker key is configured and it responds.
+      const structuredStrength = info.strength === 'on' && (w?.exercises || []).some(e => (e.sets || []).length);
+      const act = structuredStrength ? null : activityFor(w, { strength: info.strength === 'on' });
+      if (!structuredStrength && !act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };
+      const shareUrl = env.CLOUDFLARE_SHORTLINK_KEY
+        ? await shareLinkFor(buildRoutineBundle(w, { unit: w.unit, from: w.sharerName }), { env, fetchFn })
+        : null;
+      if (structuredStrength) {
+        return deliverStructuredWorkout(w, {
+          workoutId: w?.id, name: w?.name, fetchFn, now, shareUrl,
+          utcOffsetSec: Number(info.utcOffsetSec) || Number(env.STRAVA_UTC_OFFSET_SEC) || 0,
+          getToken: async () => {
+            const t = reveal('access');
+            if (t && Number(reveal('expires')) - now() > 120_000) return t;
+            const r = await refresh(reveal, reseal);
+            return r.error ? null : r.access;
+          },
+        });
+      }
+      act.description = descriptionWithLink(act.description, shareUrl);
       let token = reveal('access');
       const exp = Number(reveal('expires')) || 0;
       if (!token || exp - now() < 120_000) {

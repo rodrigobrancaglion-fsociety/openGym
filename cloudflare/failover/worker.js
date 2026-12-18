@@ -3,7 +3,7 @@
 //
 // scheduled(): once a minute (Cron Trigger) it checks the homelab four times, 15 s apart.
 //   Two failed checks in a row → it adds the route opengym.ch/* so this Worker serves the
-//   static copy (cloudflare/build.sh). Two good checks in a row → it removes the route again.
+//   static copy (cloudflare/failover/build.sh). Two good checks in a row → it removes the route again.
 //   Needs the secret CF_API_TOKEN (Zone → Workers Routes → Edit, zone opengym.ch).
 //
 // fetch(): only runs while the route exists (an outage). It still asks the homelab first, so
