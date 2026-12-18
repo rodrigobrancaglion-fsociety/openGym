@@ -256,12 +256,18 @@ Strava hands out one API application per Strava account, so every server needs i
    STRAVA_CLIENT_ID=12345
    STRAVA_CLIENT_SECRET=…
    ```
-3. Restart the api container. The card shows for everyone on the server.
+3. Optional: enable strength uploads in the Strava integration to send structured sets and the
+   muscle map. Cardio continues through the standard activity upload. If `CLOUDFLARE_SHORTLINK_KEY`
+   is configured and the Worker responds, the workout description includes a short link (see
+   `docs/CLOUDFLARE_SHORTLINK.md`). If the key is absent or the Worker is unavailable, the workout
+   still uploads without a link.
+4. Restart the api container. The card shows for everyone on the server.
+5. Details of the automatic cardio and structured strength upload behavior are in `docs/STRAVA.md`.
 
 A new Strava app is limited to one athlete (its owner) until Strava reviews it ("Athlete capacity"
-on the app page). For a family server, ask Strava to raise it. openGym asks for the
-`activity:write` scope only, never reads activities, and has no webhook subscription (an app gets
-one, and yours may already use it).
+on the app page). For a family server, ask Strava to raise it. Connect Strava through **Settings →
+Integrations → Strava → Connect** and approve the requested access. openGym does not subscribe to
+Strava webhooks (an app gets one, and yours may already use it).
 
 ## For self-hosters
 

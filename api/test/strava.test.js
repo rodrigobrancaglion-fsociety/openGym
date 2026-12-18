@@ -56,7 +56,7 @@ function hub(env = ENV, s = strava(), now = Date.now) {
 const stateOf = url => new URL(url).searchParams.get('state');
 async function connect(h, uid = 'u1') {
   const url = h.oauthStart(uid, 'strava', 'https://gym.example.com/api/integrations/oauth/callback');
-  return h.oauthFinish({ state: stateOf(url), code: 'good', scope: 'read,activity:write' }, uid);
+  return h.oauthFinish({ state: stateOf(url), code: 'good', scope: 'read,activity:read,activity:write' }, uid);
 }
 // Finished "after connecting": a little in the future, which the hub takes up to a day ahead.
 const NOW = Date.now();
@@ -80,9 +80,9 @@ test('the sign-in: Strava’s page with our state, then the tokens sealed and th
   const url = new URL(h.oauthStart('u1', 'strava', 'https://gym.example.com/api/integrations/oauth/callback'));
   assert.equal(url.origin + url.pathname, AUTHORIZE_URL);
   assert.equal(url.searchParams.get('client_id'), '4242');
-  assert.equal(url.searchParams.get('scope'), 'activity:write');
+  assert.equal(url.searchParams.get('scope'), 'activity:read,activity:write');
   assert.equal(url.searchParams.get('redirect_uri'), 'https://gym.example.com/api/integrations/oauth/callback');
-  const out = await h.oauthFinish({ state: url.searchParams.get('state'), code: 'good', scope: 'read,activity:write' }, 'u1');
+  const out = await h.oauthFinish({ state: url.searchParams.get('state'), code: 'good', scope: 'read,activity:read,activity:write' }, 'u1');
   assert.equal(out.uid, 'u1');
   assert.equal(out.connection.label, 'Ana Lift');
   assert.equal(out.connection.info.strength, 'off');
@@ -96,14 +96,14 @@ test('the state: bound to its profile, its ten minutes and one use; the scope ha
   const { h } = hub(ENV, strava(), () => clock);
   const cb = 'https://gym.example.com/api/integrations/oauth/callback';
   const st = stateOf(h.oauthStart('u1', 'strava', cb));
-  await assert.rejects(h.oauthFinish({ state: st, code: 'good', scope: 'activity:write' }, 'u2'), e => e.status === 403);
-  await assert.rejects(h.oauthFinish({ state: st.slice(0, -2) + 'xx', code: 'good', scope: 'activity:write' }, 'u1'), e => e.code === 'state');
-  const ok = await h.oauthFinish({ state: st, code: 'good', scope: 'activity:write' }, null);   // no cookie: the state names the profile
+  await assert.rejects(h.oauthFinish({ state: st, code: 'good', scope: 'activity:read,activity:write' }, 'u2'), e => e.status === 403);
+  await assert.rejects(h.oauthFinish({ state: st.slice(0, -2) + 'xx', code: 'good', scope: 'activity:read,activity:write' }, 'u1'), e => e.code === 'state');
+  const ok = await h.oauthFinish({ state: st, code: 'good', scope: 'activity:read,activity:write' }, null);   // no cookie: the state names the profile
   assert.equal(ok.uid, 'u1');
-  await assert.rejects(h.oauthFinish({ state: st, code: 'good', scope: 'activity:write' }, 'u1'), e => /used/.test(e.message), 'once');
+  await assert.rejects(h.oauthFinish({ state: st, code: 'good', scope: 'activity:read,activity:write' }, 'u1'), e => /used/.test(e.message), 'once');
   const late = stateOf(h.oauthStart('u1', 'strava', cb));
   clock += OAUTH_STATE_MS + 1;
-  await assert.rejects(h.oauthFinish({ state: late, code: 'good', scope: 'activity:write' }, 'u1'), e => e.code === 'state');
+  await assert.rejects(h.oauthFinish({ state: late, code: 'good', scope: 'activity:read,activity:write' }, 'u1'), e => e.code === 'state');
   const noScope = stateOf(h.oauthStart('u1', 'strava', cb));
   await assert.rejects(h.oauthFinish({ state: noScope, code: 'good', scope: 'read' }, 'u1'), e => e.code === 'scope');
   const denied = stateOf(h.oauthStart('u1', 'strava', cb));

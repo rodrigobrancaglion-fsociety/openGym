@@ -5,6 +5,10 @@ media/gif/
 
 # Runtime data — users, passkeys, per-user state, session secret
 data/
+!api/integrations/data/
+api/integrations/data/*
+!api/integrations/data/strava-supported-exercise-types.json
+!api/integrations/data/opengym-strava-exercise-map.json
 
 # Local config
 .env
