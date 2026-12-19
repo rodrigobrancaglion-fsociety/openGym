@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   images:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.GHCR_DEPLOY_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:

@@ -33,3 +33,36 @@ not reverse data migrations. Check disk space and manage backup and rollback-ima
 The script does not delete data or prune images. Inspect `.deploy-image-tag` for the last
 successful release. If a rollback fails, inspect Compose logs and the saved files in
 `.deploy-backups/` before retrying. Keep an independent backup of `.env` and `data/`.
+
+## GHCR migration
+
+The `docker-publish-vps.yml` workflow publishes separate `opengym-vps-api` and
+`opengym-vps-web` packages to GHCR. Their names are separate from the author's
+packages. The Docker Hub workflow remains active until the repository variable
+`GHCR_DEPLOY_ENABLED` is set to `true`.
+
+1. Merge the migration to `main` with `GHCR_DEPLOY_ENABLED` unset or false.
+   The Docker Hub deployment continues. The new workflow publishes the same commit
+   to GHCR without deploying.
+2. Check both packages' visibility and repository access in GitHub Packages.
+   Keep them private if desired. Create a classic GitHub personal access token
+   with `read:packages` for the VPS user, and authorize organization SSO if required.
+3. On the VPS, as the deployment user, run `docker login ghcr.io -u YOUR_GITHUB_USER`
+   and enter the token at the password prompt. Verify a pull of each package using
+   the full `sha-<commit>` tag from the successful workflow.
+4. After the old deployment has finished, set the repository Actions variable
+   `GHCR_DEPLOY_ENABLED` to `true`. Run **Publish OpenGym to GHCR and deploy VPS**
+   on `main` with **deploy** checked. Subsequent pushes to `main` deploy via GHCR.
+5. Verify the app, Strava and the Cloudflare tunnel. Keep Docker Hub images and
+   credentials available until the migration is validated.
+
+The deploy script accepts an optional second argument, the image prefix. Its
+default remains `rodrigobrancaglion/opengym` for the Docker Hub workflow. The GHCR
+workflow supplies `ghcr.io/<owner>/opengym-vps`. For manual Compose commands on
+a GHCR deployment, set `OPENGYM_IMAGE_PREFIX` to that prefix and
+`OPENGYM_IMAGE_TAG` to the deployed SHA tag. The script still preserves the
+previous running images for rollback.
+
+To return to Docker Hub, set `GHCR_DEPLOY_ENABLED` to false after any active
+deployment finishes, then run the original workflow on `main` with **deploy**
+checked. Ensure the Docker Hub images for that commit exist first.

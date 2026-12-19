@@ -4,7 +4,7 @@ services:
   # Passkey auth + per-user data (Node, no framework).
   # image: prebuilt (docker compose pull). build: from source (docker compose up --build).
   api:
-    image: rodrigobrancaglion/opengym-api:${OPENGYM_IMAGE_TAG:-latest}
+    image: ${OPENGYM_IMAGE_PREFIX:-rodrigobrancaglion/opengym}-api:${OPENGYM_IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -27,7 +27,7 @@ services:
   # Builds the React frontend (multi-stage) and serves it, proxying /api → api
   # and the exercise animations, which are part of the image. Single origin for passkeys.
   web:
-    image: rodrigobrancaglion/opengym-web:${OPENGYM_IMAGE_TAG:-latest}
+    image: ${OPENGYM_IMAGE_PREFIX:-rodrigobrancaglion/opengym}-web:${OPENGYM_IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       api:

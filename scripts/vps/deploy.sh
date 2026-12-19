@@ -4,9 +4,16 @@ set -euo pipefail
 
 tag="${1:-}"
 if [[ ! "$tag" =~ ^sha-[0-9a-f]{40}$ ]]; then
-  echo "Usage: bash scripts/vps/deploy.sh sha-<full Git commit>" >&2
+  echo "Usage: bash scripts/vps/deploy.sh sha-<full Git commit> [image-prefix]" >&2
   exit 1
 fi
+# The default preserves compatibility with the Docker Hub deployment workflow.
+prefix="${2:-rodrigobrancaglion/opengym}"
+if [[ "$prefix" != rodrigobrancaglion/opengym && ! "$prefix" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/opengym-vps$ ]]; then
+  echo "Invalid image prefix." >&2
+  exit 1
+fi
+export OPENGYM_IMAGE_PREFIX="$prefix"
 [[ -f .env ]] || { echo "Missing VPS .env" >&2; exit 1; }
 grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.' .env || {
   echo "Missing CLOUDFLARE_TUNNEL_TOKEN in VPS .env" >&2
