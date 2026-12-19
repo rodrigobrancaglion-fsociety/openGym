@@ -25,7 +25,7 @@ import { buildRoutineBundle } from '../share/routine-bundle.js';
 export const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const TOKEN_URL = 'https://www.strava.com/oauth/token';
 export const ACTIVITY_URL = 'https://www.strava.com/api/v3/activities';
-export const SCOPE = 'activity:write';
+export const SCOPE = 'activity:read,activity:write';
 const TIMEOUT_MS = 15_000;
 // Strava's own limits are 100 requests per 15 minutes and 1000 a day per application; the
 // instance stays well under them, a profile further still.
@@ -178,9 +178,10 @@ async function authed(fetchFn, url, token, body) {
   } finally { clearTimeout(tm); }
 }
 
-export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, now = Date.now } = {}) {
+export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, now = Date.now, afterActivityUpload = null, afterStructuredUpload = null } = {}) {
   const clientId = String(env.STRAVA_CLIENT_ID || '').trim();
   const clientSecret = String(env.STRAVA_CLIENT_SECRET || '').trim();
+  const afterUpload = afterActivityUpload || afterStructuredUpload;
 
   /** Tokens from Strava's answer, or a refusal the hub turns into a message. */
   const tokensFrom = (r, refreshToken = null) => {
@@ -228,7 +229,8 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
       const fail = (status, code, message) => { throw Object.assign(new Error(message), { status, code }); };
       if (query.error) fail(400, 'denied', 'Strava was not given access.');
       const granted = String(query.scope || '').split(/[\s,]+/);
-      if (!granted.includes(SCOPE)) fail(400, 'scope', 'Strava has to be allowed to upload activities. Connect again and leave that box ticked.');
+      const requiredScopes = SCOPE.split(',');
+      if (!requiredScopes.every(scope => granted.includes(scope))) fail(400, 'scope', 'Strava must be allowed to read and upload activities. Connect again and approve the requested access.');
       if (!query.code) fail(400, 'code', 'Strava sent no code back.');
       let r;
       try { r = await call(fetchFn, TOKEN_URL, { client_id: clientId, client_secret: clientSecret, code: String(query.code).slice(0, 200), grant_type: 'authorization_code' }); }
@@ -263,8 +265,8 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
         const r = await refresh(reveal, reseal);
         return r.error || { ok: true, status: 200 };
       }
-      // Strength uploads use the structured format whenever the user enabled them.
-      // The short link is optional: shareLinkFor returns null unless the Worker key is configured and it responds.
+      // Strength workouts use structured sets when enabled. Optional extensions can run after
+      // the Strava activity exists without coupling this provider to their implementation.
       const structuredStrength = info.strength === 'on' && (w?.exercises || []).some(e => (e.sets || []).length);
       const act = structuredStrength ? null : activityFor(w, { strength: info.strength === 'on' });
       if (!structuredStrength && !act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };
@@ -272,7 +274,7 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
         ? await shareLinkFor(buildRoutineBundle(w, { unit: w.unit, from: w.sharerName }), { env, fetchFn })
         : null;
       if (structuredStrength) {
-        return deliverStructuredWorkout(w, {
+        const workoutResult = await deliverStructuredWorkout(w, {
           workoutId: w?.id, name: w?.name, fetchFn, now, shareUrl,
           utcOffsetSec: Number(info.utcOffsetSec) || Number(env.STRAVA_UTC_OFFSET_SEC) || 0,
           getToken: async () => {
@@ -282,6 +284,13 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
             return r.error ? null : r.access;
           },
         });
+        if (!workoutResult.ok || !workoutResult.activityId) return workoutResult;
+
+        if (!afterUpload) return workoutResult;
+        try {
+          const extensionResult = await afterUpload({ workout: w, result: workoutResult, reveal, reseal });
+          return { ...workoutResult, ...(extensionResult && typeof extensionResult === 'object' ? extensionResult : {}) };
+        } catch { return workoutResult; }
       }
       act.description = descriptionWithLink(act.description, shareUrl);
       let token = reveal('access');
@@ -300,7 +309,14 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
         try { res = await authed(fetchFn, ACTIVITY_URL, r.access, act); }
         catch { return { ok: false, retry: true, code: 'network', msg: 'Could not reach Strava.' }; }
       }
-      if (res.status === 201 || res.status === 200) return { ok: true, status: res.status, ms: res.ms };
+      if (res.status === 201 || res.status === 200) {
+        const activityResult = { ok: true, status: res.status, ms: res.ms, ...(res.data?.id ? { activityId: res.data.id } : {}) };
+        if (!afterUpload || !activityResult.activityId) return activityResult;
+        try {
+          const extensionResult = await afterUpload({ workout: w, result: activityResult, reveal, reseal });
+          return { ...activityResult, ...(extensionResult && typeof extensionResult === 'object' ? extensionResult : {}) };
+        } catch { return activityResult; }
+      }
       if (res.status === 429) return { ok: false, retry: true, retryAfterMs: 15 * 60_000, status: 429, code: 'rate', msg: 'Strava says slow down, trying again in 15 minutes.' };
       if (res.status >= 500) return { ok: false, retry: true, status: res.status, code: 'http', msg: `Strava answered ${res.status}.` };
       if (res.status === 403 || res.status === 401) return { ok: false, retry: false, gone: true, status: res.status, code: 'reconnect', msg: 'Reconnect Strava: it no longer lets openGym upload.' };

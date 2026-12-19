@@ -1,5 +1,5 @@
 /*
- * Strava v2 — envio de treino de força com séries (JSON estruturado), como o app do Lyfta faz.
+ * Strava structured workout upload — strength sets and exercise details.
  *
  *   POST https://www.strava.com/api/v3/uploads      multipart: file=json, data_type=json, sport_type=WeightTraining
  *   GET  https://www.strava.com/api/v3/uploads/:id   polling até activity_id

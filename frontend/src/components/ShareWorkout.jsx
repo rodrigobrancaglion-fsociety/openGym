@@ -408,3 +408,47 @@ export async function shareCardPng(model, { template, format, look, show, photo 
   drawShareCard(c.ctx, layout, paletteOf({ template, look, bg, ink, hi }, acc), { map: shape ? { body: shape, levels: model.levels } : null, photo })
   return toPng(c.canvas)
 }
+
+// The Strava attachment is the same card the Share sheet draws, with its requested default
+// composition fixed to Classic / Square. Keep the image as transient bytes for the next sync;
+// it is never added to the workout stored on this device.
+export async function stravaShareCard(w, st) {
+  try {
+    const day = workoutDay(w) || todayISO()
+    const model = shareCardModel(w, {
+      unit: st.unit, warmups: countsWarmups(st), streak: streakInfo(st, day).current, state: st,
+      speedUnit: speedUnitOf(st),
+      nameOf: e => EXIDX[e.id] ? exerciseNameFor(EXIDX[e.id]) : (e.n || e.id),
+    })
+    const pref = readSharePref()
+    const show = shownElements(hiddenOf(st))
+    let body = null
+    if (model.levels && show.map) {
+      try { body = await import('../lib/body-geometry.js').then(m => m.default) } catch { /* map is optional */ }
+    }
+    const png = await shareCardPng(model, {
+      template: 'classic', format: 'square', look: pref.look, show, body: body && (body[st.body] || body.male),
+      acc: currentAccent(), bg: pref.bg, ink: pref.ink, hi: pref.hi,
+    })
+    if (!png || typeof createImageBitmap !== 'function') return null
+    // Integration events have a 64 KiB durable queue limit. Keep a crisp square JPEG under
+    // that ceiling so the photo does not cause the entire finished-workout event to be dropped.
+    const bitmap = await createImageBitmap(png)
+    let blob = null
+    for (const [size, quality] of [[720, 0.82], [640, 0.76], [560, 0.70], [480, 0.64], [420, 0.58]]) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d')
+      if (!ctx) continue
+      ctx.drawImage(bitmap, 0, 0, size, size)
+      const candidate = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+      if (candidate && candidate.size <= 32 * 1024) { blob = candidate; break }
+    }
+    bitmap.close?.()
+    if (!blob) return null
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { base64: btoa(binary), type: 'image/jpeg' }
+  } catch { return null }
+}

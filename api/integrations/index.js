@@ -22,11 +22,12 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createStore } from './store.js';
-import { createOutbox, createBuckets } from './outbox.js';
+import { createOutbox, createBuckets, PAYLOAD_MAX } from './outbox.js';
 import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
 import { stravaProvider } from './providers/strava.js';
+import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
 
 const on = v => /^(1|true|yes|on)$/i.test(String(v || ''));
 
@@ -45,7 +46,13 @@ export const OAUTH_STATE_MS = 10 * 60_000;
 
 export function createIntegrations({ dataDir, secret, env = process.env, now = Date.now, transport = null, fetchFn = globalThis.fetch, version = 'dev' }) {
   const allowLan = on(env.INTEGRATIONS_ALLOW_LAN);
-  const all = { webhook: webhookProvider({ allowLan, transport, version }), strava: stravaProvider({ env, fetchFn, now }) };
+  const all = {
+    webhook: webhookProvider({ allowLan, transport, version }),
+    strava: stravaProvider({
+      env, fetchFn, now,
+      afterActivityUpload: createStravaWorkoutPhotoExtension({ env, fetchFn, now }),
+    }),
+  };
   const ids = enabledIds(env, Object.keys(all)).filter(id => {
     if (all[id].configured(env)) return true;
     console.warn(`INTEGRATIONS: ${id} needs ${all[id].env.join(', ')}; left off`);
@@ -111,7 +118,19 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
 
   function settle(uid, id, ev, res, final) {
     store.update(uid, id, r => {
-      r.log = [...r.log, { at: now(), ev, ok: !!res?.ok, status: res?.status, ms: res?.ms, msg: res?.ok ? '' : res?.msg }];
+      const photo = res?.photoUpload;
+      const photoMsg = photo && !photo.ok
+        ? `Activity uploaded; photo: ${String(photo.code || 'failed')} (${String(photo.msg || 'upload failed').slice(0, 120)})`
+        : '';
+      r.log = [...r.log, {
+        at: now(), ev, ok: !!res?.ok, status: res?.status, ms: res?.ms,
+        msg: res?.ok ? photoMsg : res?.msg,
+        ...(photo ? { photoUpload: {
+          ok: !!photo.ok, ...(photo.status != null ? { status: photo.status } : {}),
+          ...(photo.code ? { code: String(photo.code).slice(0, 40) } : {}),
+          ...(photo.msg ? { msg: String(photo.msg).slice(0, 160) } : {}),
+        } } : {}),
+      }];
       if (res?.ok) { r.status = 'ok'; r.failures = 0; r.lastOk = now(); r.lastError = null; return; }
       r.failures = (r.failures || 0) + 1;
       r.lastError = { at: now(), msg: res?.msg || 'Delivery failed.', code: res?.code };
@@ -268,9 +287,26 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
         for (const c of conns) {
           if (!c.events.includes(ev.type) || ev.at < c.createdAt) continue;
           const eid = newId('evt');
+          const data = eventData(ev, next, userName);
+          // Share-card bytes are private to the Strava upload and must not go to webhooks or
+          // other integrations connected to the same profile.
+          if (c.provider !== 'strava' && data.workout) {
+            delete data.workout.stravaPhoto;
+            delete data.workout.stravaPhotoType;
+            delete data.workout.stravaPhotoOmitted;
+          }
+          let payload = envelope({ id: eid, type: ev.type, data, at: ev.at });
+          // A card must never make the workout event too large for the durable outbox. If the
+          // workout itself plus the card exceeds the cap, queue the activity without its photo.
+          if (c.provider === 'strava' && data.workout?.stravaPhoto && JSON.stringify(payload).length > PAYLOAD_MAX) {
+            delete data.workout.stravaPhoto;
+            delete data.workout.stravaPhotoType;
+            data.workout.stravaPhotoOmitted = 'outbox-size';
+            payload = envelope({ id: eid, type: ev.type, data, at: ev.at });
+          }
           const r = outbox.enqueue({
             id: eid, key: `${c.provider}:${uid}:${c.id}:${ev.type}:${ev.entity}`, uid, conn: c.id, provider: c.provider, ev: ev.type,
-            payload: envelope({ id: eid, type: ev.type, data: eventData(ev, next, userName), at: ev.at }),
+            payload,
           });
           if (r === 'queued') n++;
           else if (r === 'full') settle(uid, c.id, ev.type, { ok: false, msg: 'Too much waiting to be sent, this one was skipped.' }, false);

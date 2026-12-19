@@ -131,6 +131,9 @@ export function workoutPayload(w, doc, userName = '') {
     totals: { exercises: exercises.length, sets, reps, volume: Math.round(volume * 10) / 10 },
     exercises,
     records: (Array.isArray(w.prs) ? w.prs : []).slice(0, MAX_EXERCISES).map(id => ({ id: String(id).slice(0, 40), name: exerciseName(id, doc) })),
+    ...(typeof w.stravaPhoto === 'string' && w.stravaPhoto.length <= 4 * 1024 * 1024
+      ? { stravaPhoto: w.stravaPhoto, stravaPhotoType: w.stravaPhotoType === 'image/png' ? 'image/png' : 'image/jpeg' } : {}),
+    ...(typeof w.stravaPhotoOmitted === 'string' ? { stravaPhotoOmitted: w.stravaPhotoOmitted.slice(0, 40) } : {}),
     ...(text(w.note, NOTE_MAX) ? { note: text(w.note, NOTE_MAX) } : {}),
     // Sender's name for the share link ("from"), from the user's profile name.
     ...(text(userName, 60) ? { sharerName: text(userName, 60) } : {}),
