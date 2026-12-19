@@ -60,3 +60,9 @@ frontend/ios/App/WatchCore/.build/
 /dist/
 .wrangler/
 .taste-skill/
+/.idea/
+/.proxyai/
+/.deploy-backups/
+/.deploy-incoming/
+/.deploy-lock/
+/.deploy-image-tag
