@@ -41,6 +41,19 @@ for service in api web; do
     cid="$(compose docker-compose.vps.yml ps -q "$service" 2>/dev/null || true)"
     if [[ -n "$cid" ]]; then
       image="$(docker inspect --format '{{.Image}}' "$cid")"
+      if ! docker image inspect "$image" >/dev/null 2>&1; then
+        # Containerd may report a config digest that cannot be tagged. Verify
+        # the running platform manifest against the local image reference.
+        ref="$(docker inspect --format '{{.Config.Image}}' "$cid")"
+        manifest="$(docker inspect --format '{{.ImageManifestDescriptor.Digest}}' "$cid")"
+        platform="$(docker inspect --format '{{.ImageManifestDescriptor.Platform.OS}}/{{.ImageManifestDescriptor.Platform.Architecture}}' "$cid")"
+        candidate="$(docker image inspect --platform "$platform" --format '{{.Id}}' "$ref")"
+        if [[ -z "$manifest" || "$candidate" != "$manifest" ]]; then
+          echo "Cannot verify the running $service image for rollback." >&2
+          exit 1
+        fi
+        image="$ref"
+      fi
       docker tag "$image" "opengym-rollback-${service}:$stamp"
     fi
   fi

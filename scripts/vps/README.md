@@ -20,10 +20,9 @@ The optional MCP service keeps its upstream GHCR image.
 
 ## Operation
 
-Pushes to `feature/deployment` build without publishing. Pushes to `main` publish both
-images, then deploy. A manual run can publish without deploying. Manual deployment is
-restricted to `main` and requires selecting the deploy input. Both images must finish
-successfully before the VPS is contacted.
+Pushes to `main` publish both images, then deploy. Other branches do not trigger this workflow.
+A manual run on `main` can publish without deploying; deployment requires selecting the deploy
+input. Both images must finish successfully before the VPS is contacted.
 
 The deploy script downloads images, archives `data/` in `.deploy-backups/`, saves the previous
 Compose file and running image IDs, and waits for container health. On a failed start it
