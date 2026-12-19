@@ -12,6 +12,15 @@ export const FORMAT_IDS = Object.keys(FORMATS)
 export const STYLE_IDS = ['dark', 'light']
 export const SITE = 'opengym.ch'
 
+// Cards are rendered in the app, so use the host the person is actually using. Local and
+// embedded builds have an internal hostname; keep the public brand URL on those cards.
+export function cardSiteLabel(hostname = globalThis.location?.hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^www\./, '')
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) return SITE
+  return host
+}
+
 /**
  * The colours of a card, the app's own (index.css) in a fixed light or dark look, whatever the
  * app shows right now. `acc` is the accent, as a hex or rgb colour; on light paper a bright accent
@@ -143,7 +152,7 @@ export function drawBrand(ctx, { x, y, width, colors, family, size = 40, badge: 
   ctx.font = `600 ${Math.round(size * 0.72)}px ${family}`
   ctx.fillStyle = colors.label2
   ctx.textAlign = 'right'
-  ctx.fillText(SITE, x + width, y)
+  ctx.fillText(cardSiteLabel(), x + width, y)
   ctx.textAlign = 'left'
 }
 

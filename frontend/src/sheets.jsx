@@ -5222,7 +5222,7 @@ export function finishWorkoutSheet({ onDiscard } = {}) {
 // `end` and `auto` (lib/forgotten-workout.js): a workout that ended by itself is saved ending at
 // its last set plus the usual rest, marked as such, and can be reopened for 24 hours.
 export const finishWorkoutNow = (opts) => doFinishWorkout(opts && typeof opts === 'object' && !opts.nativeEvent ? opts : undefined)
-function doFinishWorkout({ end: endAt, auto, kcal } = {}) {
+async function doFinishWorkout({ end: endAt, auto, kcal } = {}) {
   // A circuit's clock still running (store/useCircuit.js) stops first, so its result is saved too.
   useCircuit.getState().wrapUp()
   const st = S()
@@ -5256,6 +5256,17 @@ function doFinishWorkout({ end: endAt, auto, kcal } = {}) {
   if (autoEnd) { w.autoEnded = auto === 'left' ? 'left' : 'idle'; saveReopen(reopenRecord(st, A, w, { reason: w.autoEnded })) }
   // The calories a Wear OS watch measured (lib/watch-sync.js): Health Connect gets them, not the estimate.
   if (Number(kcal) > 0) w.kcal = Math.round(Number(kcal))
+  // Render the same locally generated share card before the first state push. The image is
+  // attached only to that outbound push for Strava; it is not saved in the workout history.
+  if (isOn(st, 'motivation') && st.modules?.integrations !== false) {
+    try {
+      const [{ stravaShareCard }, { queueStravaCard }] = await Promise.all([
+        import('./components/ShareWorkout.jsx'), import('./lib/strava-share.js'),
+      ])
+      const image = await stravaShareCard(w, st)
+      queueStravaCard(w.id, image || { reason: 'render' })
+    } catch { /* the workout must still finish if card rendering is unavailable */ }
+  }
   // Read before the session is gone: the summary offers these to their routines (#592).
   const additions = past ? [] : routineAdditions(A, st.routines)
   let shown = w

@@ -8,19 +8,21 @@ The integration chooses the upload format from the workout automatically:
 - If `CLOUDFLARE_SHORTLINK_KEY` is configured and the Cloudflare Worker responds, the workout
   description includes a short link. If the key is missing or the Worker fails, the activity is
   still uploaded without a link.
+- When a workout event includes its share image and the structured strength upload succeeds,
+  openGym attempts to attach that image to the new Strava activity.
 
 ## Configuration
 
 In the server's `.env`:
 
-```
+```env
 INTEGRATIONS=webhook,strava
 STRAVA_CLIENT_ID=<your Strava application id>
 STRAVA_CLIENT_SECRET=<your application secret>
 ```
 
 - Create the application at https://www.strava.com/settings/api. **Authorization Callback Domain** is your server's domain, without `https://`.
-- Connect in **Settings → Integrations → Strava → Connect** and approve the requested access.
+- Connect in **Settings → Integrations → Strava → Connect** and approve read and upload access.
 - The access tokens are stored in your profile, encrypted with the server key (`data/secret`). They are **not** in `.env`.
 
 ## Cardio and standard activity uploads
@@ -65,22 +67,34 @@ Check the full workout on openGym:
 https://<your domain>/wk/<code>
 ```
 
-- The link line appears only when `CLOUDFLARE_SHORTLINK_KEY` is set (see `docs/CLOUDFLARE_SHORTLINK.md`).
+- The link line appears only when `CLOUDFLARE_SHORTLINK_KEY` is set (see `docs/CLOUDFLARE.md`).
 - If the description goes over 3500 characters, the body is cut. The link is never cut.
 - The shared workout link includes the exercise list and set details. Pyramids, time- or distance-based modes and custom exercises are simplified in the shared view.
 
 `STRAVA_UTC_OFFSET_SEC` optionally sets the server's offset from UTC. Strava uses it to show the
 right start time. For Italy, use 3600 in winter and 7200 in summer.
 
+## Photo attachment
+
+When the workout event contains the app-generated share image, openGym uploads it after the
+structured workout upload returns an activity ID. It calls Strava's
+`POST /api/v3/activities/{id}/upload_media` endpoint, then sends the image bytes to the signed URL
+returned by Strava. Photo upload does not depend on a version flag.
+
+Activity creation uses the regular OpenGym Strava connection. The photo extension uses separate
+credentials configured locally, outside the standard integration settings. A photo failure does not
+undo a successful workout upload; the delivery result and integration log report the photo status
+separately, without recording tokens.
+
 ## Short link for the workout
 
-Optional on any workout description. See `docs/CLOUDFLARE_SHORTLINK.md` to set up the Cloudflare Worker and KV.
+Optional on any workout description. See `docs/CLOUDFLARE.md` to set up the Cloudflare Worker and KV.
 
 ## Variables summary
 
 | Variable | Required | What it does |
 |---|---|---|
 | `INTEGRATIONS` | yes | Include `strava` so the card appears. |
-| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | yes | Your Strava application credentials. |
+| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | yes | Your regular Strava application credentials. |
 | `STRAVA_UTC_OFFSET_SEC` | no | Server offset from UTC, in seconds. |
 | `CLOUDFLARE_SHORTLINK_KEY` | no | Enables the short link in the description. |
