@@ -25,14 +25,14 @@ test('Strava and Intervals receive the same description and create one short lin
     throw new Error('Unexpected request');
   };
   const hub = createIntegrations({ dataDir: dir, secret: 's'.repeat(64), fetchFn, env: {
-    INTEGRATIONS: 'strava,intervals-personal', STRAVA_CLIENT_ID: '1', STRAVA_CLIENT_SECRET: 'secret',
+    INTEGRATIONS: 'strava,intervals-icu-personal', STRAVA_CLIENT_ID: '1', STRAVA_CLIENT_SECRET: 'secret',
     INTERVALS_API_KEY: 'key', INTERVALS_PERSONAL_PROFILE_ID: 'u1', CLOUDFLARE_SHORTLINK_KEY: 'link-key',
   } });
   const url = hub.oauthStart('u1', 'strava', 'https://example.com/callback');
   const { connection } = await hub.oauthFinish({ state: new URL(url).searchParams.get('state'),
     code: 'code', scope: 'read,activity:read,activity:write' }, 'u1');
   hub.update('u1', connection.id, { strength: true });
-  hub.connect('u1', 'intervals-personal', {});
+  hub.connect('u1', 'intervals-icu-personal', {});
   const now = Date.now();
   const workout = { id: 'w1', name: 'Push', start: now - 3600000, end: now,
     entries: [{ id: '0025', sets: [{ w: 60, r: 8, rpe: 8, done: true }] }] };
@@ -53,7 +53,7 @@ test('prepared text survives an outbox restart and is reused for another destina
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const options = { file: path.join(dir, 'outbox.json'), deliver: async () => ({ ok: true }) };
   const box = createOutbox(options);
-  for (const provider of ['strava', 'intervals-personal']) {
+  for (const provider of ['strava', 'intervals-icu-personal']) {
     box.enqueue({ id: provider, key: provider, uid: 'u1', conn: provider, provider,
       ev: 'workout.finished', payload: { data: { workout: { id: 'w1' } } } });
   }

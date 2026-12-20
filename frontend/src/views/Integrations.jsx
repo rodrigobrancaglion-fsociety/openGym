@@ -163,10 +163,10 @@ export default function IntegrationsPage({ android = false, ios = false }) {
         if (action === 'open') return infoSheet(card, t('Webhooks are off on this server. Add INTEGRATIONS=webhook to its .env and restart it.'), INTEGRATIONS_DOCS)
         if (action === 'connect') return addWebhookSheet(webhookCtx)
         return webhookListSheet(webhookCtx)
-      case 'intervals-personal':
-        if (action === 'open') return infoSheet(card, t('Add intervals-personal to INTEGRATIONS and set INTERVALS_API_KEY and INTERVALS_PERSONAL_PROFILE_ID in the server .env, then restart the API.'), INTEGRATIONS_DOCS)
+      case 'intervals-icu-personal':
+        if (action === 'open') return infoSheet(card, t('Add intervals-icu-personal to INTEGRATIONS and set INTERVALS_API_KEY and INTERVALS_PERSONAL_PROFILE_ID in the server .env, then restart the API.'), INTEGRATIONS_DOCS)
         if (action === 'connect') return connectIntervalsPersonal(server, toast)
-        return intervalsSheet((server.data?.connections || []).find(c => c.provider === 'intervals-personal'), { server, toast })
+        return intervalsSheet((server.data?.connections || []).find(c => c.provider === 'intervals-icu-personal'), { server, toast })
       case 'strava':
         if (status === 'server') return infoSheet(card, t('Strava uploads come from your own openGym server, so they need one. Connect this device to it in Account.'))
         if (action === 'open') return infoSheet(card, t('Strava is off on this server. Register a Strava API app, then add strava to INTEGRATIONS and its STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to the .env, and restart.'), INTEGRATIONS_DOCS + '#strava')
@@ -191,7 +191,7 @@ export default function IntegrationsPage({ android = false, ios = false }) {
     if (card.state.status === 'device' || card.state.status === 'server' || card.state.action === 'open' && card.id === 'webhook') return act(card)
     if (card.id === 'webhook') return card.state.action === 'connect' ? detailSheet(card, { act: () => act(card) }) : webhookListSheet(webhookCtx)
     if (card.id === 'strava' && card.state.action === 'manage') return act(card)
-    if (card.id === 'intervals-personal' && card.state.action === 'manage') return act(card)
+    if (card.id === 'intervals-icu-personal' && card.state.action === 'manage') return act(card)
     if (card.id === 'webdav' && card.state.action === 'manage') return webdavSheet()
     if (card.id === 'calendar' && card.state.action === 'manage') return calendarSheet(setCalendarState)
     if (card.id === 'opennutrition' && card.state.action === 'manage') return nutritionSheet()
@@ -517,7 +517,7 @@ function startStrava(card) {
 
 async function connectIntervalsPersonal(server, toast) {
   try {
-    await api('/api/integrations/connect', { method: 'POST', body: JSON.stringify({ provider: 'intervals-personal' }) })
+    await api('/api/integrations/connect', { method: 'POST', body: JSON.stringify({ provider: 'intervals-icu-personal' }) })
     await server.load()
     toast?.(t('Intervals.icu connected.'))
   } catch (e) { toast?.(errText(e, t('Something went wrong'))) }

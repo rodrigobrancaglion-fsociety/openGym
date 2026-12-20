@@ -77,7 +77,7 @@ export function intervalsPersonalProvider({ env = process.env, fetchFn = globalT
     signal: AbortSignal.timeout(20_000), redirect: 'error',
   });
   return {
-    id: 'intervals-personal', kind: 'personal', category: 'training', events: ['workout.finished'], sharedWorkoutDescription: true,
+    id: 'intervals-icu-personal', kind: 'personal', category: 'training', events: ['workout.finished'], sharedWorkoutDescription: true,
     needsWorkoutDescription: w => (w.exercises || []).some(e => (e.sets || []).some(s =>
       (s.sides ? [s.sides.left, s.sides.right] : [s]).some(part => part?.reps > 0))),
     env: ['INTERVALS_API_KEY', 'INTERVALS_PERSONAL_PROFILE_ID'],

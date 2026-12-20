@@ -27,7 +27,7 @@ import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
 import { stravaProvider } from './providers/strava.js';
-import { intervalsPersonalProvider } from './providers/intervals-personal.js';
+import { intervalsPersonalProvider } from './providers/intervals-icu-personal.js';
 import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
 import { prepareWorkoutDescription } from './prepare-workout.js';
 
@@ -50,7 +50,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const allowLan = on(env.INTEGRATIONS_ALLOW_LAN);
   const all = {
     webhook: webhookProvider({ allowLan, transport, version }),
-    'intervals-personal': intervalsPersonalProvider({ env, fetchFn }),
+    'intervals-icu-personal': intervalsPersonalProvider({ env, fetchFn }),
     strava: stravaProvider({
       env, fetchFn, now,
       afterActivityUpload: createStravaWorkoutPhotoExtension({ env, fetchFn, now }),

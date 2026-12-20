@@ -251,7 +251,7 @@ INTERVALS_API_KEY=your-personal-api-key
 INTERVALS_PERSONAL_PROFILE_ID=your-opengym-account-id
 ```
 
-Add `intervals-personal` to the existing `INTEGRATIONS` list, restart the API,
+Add `intervals-icu-personal` to the existing `INTEGRATIONS` list, restart the API,
 then connect **Intervals.icu (personal)** in Settings → Integrations while
 signed into that profile. The key stays on the server. Finished sessions with
 weighted or bodyweight rep sets are sent as manual strength activities. The
@@ -300,7 +300,7 @@ written to disk. Switch providers on in `.env`:
 INTEGRATIONS=webhook
 ```
 
-Comma-separated: `webhook`, `strava`, `intervals-personal` (see above). Restart the api
+Comma-separated: `webhook`, `strava`, `intervals-icu-personal` (see above). Restart the api
 container after changing it.
 
 ### Webhooks to your home network (`INTEGRATIONS_ALLOW_LAN`)
