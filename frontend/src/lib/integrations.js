@@ -42,6 +42,11 @@ export const CARDS = [
     syncs: ['Finished cardio workouts, with their time and distance.', 'Strength sessions as Weight Training, if you switch it on.', 'Sent by your server, from whichever device you logged on.'],
   },
   {
+    id: 'intervals-icu', cat: 'training', name: 'Intervals.icu', icon: 'dumbbell', tint: 'var(--blue)',
+    desc: 'Send strength workouts using the personal API key on your server.',
+    syncs: ['Finished strength sessions include exercises, sets, reps and weights.'],
+  },
+  {
     id: 'files', cat: 'training', name: 'Import a file', translate: true, icon: 'download', tint: 'var(--teal)',
     desc: 'Strong, FitNotes, Hevy CSV, GymMane or an Apple Health export.',
     syncs: ['Reads the export file of another app, once.', 'Exercises are matched to the library, you check the rest.'],
@@ -150,6 +155,15 @@ export function cardState(id, ctx) {
       if (mine.some(c => c.status === 'attention')) return { status: 'attention', action: 'manage' }
       return mine.every(c => c.paused) ? { status: 'off', action: 'manage' } : { status: 'connected', action: 'manage' }
     }
+    case 'intervals-icu': {
+      if (ctx.demo || !ctx.user) return null
+      if (!(ctx.offered || []).includes(id)) return ctx.admin ? { status: 'off', action: 'open' } : null
+      if (!(ctx.server?.providers || []).some(p => p.id === id)) return null
+      const mine = (ctx.server?.connections || []).filter(c => c.provider === id)
+      if (!mine.length) return { status: 'off', action: 'connect' }
+      if (mine.some(c => c.status === 'attention')) return { status: 'attention', action: 'manage' }
+      return mine.every(c => c.paused) ? { status: 'off', action: 'manage' } : { status: 'connected', action: 'manage' }
+    }
     case 'strava': {
       // Strava (#478): the server uploads, with the Strava app its admin registered.
       if (ctx.demo || !ctx.user) return { status: 'server', action: null }
@@ -193,7 +207,7 @@ export function cardState(id, ctx) {
 }
 
 // The module (lib/modules.js) a card belongs to: with it off, the card is not in the directory.
-export const CARD_MODULE = { 'apple-health': 'health', 'health-connect': 'health', webhook: 'integrations', mcp: 'integrations', calendar: 'integrations', strava: 'integrations', coach: 'coach', opennutrition: 'integrations' }
+export const CARD_MODULE = { 'apple-health': 'health', 'health-connect': 'health', webhook: 'integrations', mcp: 'integrations', calendar: 'integrations', 'intervals-icu': 'integrations', strava: 'integrations', coach: 'coach', opennutrition: 'integrations' }
 
 /** The directory for this device: categories with their visible cards, empty ones left out.
  *  `ctx.mod(id)` says whether a module is on (absent: all on). */

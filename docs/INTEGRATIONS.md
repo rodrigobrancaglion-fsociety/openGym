@@ -242,6 +242,30 @@ from an older app, which does not say its zone, starts at the server's (`TZ`, UT
 - If Strava stops taking the sign-in (revoked there, or replaced by another service on the same
   app), the card says *Needs attention* and Reconnect sets it up again.
 
+### Intervals.icu strength upload
+
+Add `intervals-icu` to the existing `INTEGRATIONS` list, restart the API,
+then connect **Intervals.icu** in Settings → Integrations from each
+openGym profile. Enter the Athlete ID and API Key, verify the returned athlete,
+and confirm. The server checks that the key matches the ID and stores the key
+encrypted for that profile. An athlete can be connected to one profile at a
+time. Disconnect old server-configured connections and reconnect using this
+flow before removing the old `INTERVALS_API_KEY` and
+`INTERVALS_PERSONAL_PROFILE_ID` values from `.env`.
+
+Intervals.icu's [API terms](https://www.intervals.icu/api-terms/) specify OAuth
+or another approved authorization process for multi-user applications.
+Confirm permission for personal-key use with Intervals.icu before using this
+flow with multiple athletes. Finished sessions with
+weighted or bodyweight rep sets are sent as manual strength activities. The
+mapping uses the catalogue's primary muscle tag when available. Timed-only
+sets and cardio are currently skipped. Exercise names are capitalized and the
+shared strength description is sent with the activity. RPE is the rounded mean
+of recorded working-set RPE values; warmups and unrated sets are excluded.
+When there are no ratings, RPE is left unset. Feel is left for the athlete
+to enter in Intervals.icu. Check the calendar if a request cannot
+be confirmed before retrying.
+
 ### Turning Strava on (self-hosters)
 
 Strava hands out one API application per Strava account, so every server needs its own:
@@ -279,7 +303,7 @@ written to disk. Switch providers on in `.env`:
 INTEGRATIONS=webhook
 ```
 
-Comma-separated: `webhook`, `strava` (see Strava above). Restart the api
+Comma-separated: `webhook`, `strava`, `intervals-icu` (see above). Restart the api
 container after changing it.
 
 ### Webhooks to your home network (`INTEGRATIONS_ALLOW_LAN`)

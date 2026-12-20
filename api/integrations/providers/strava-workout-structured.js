@@ -12,6 +12,8 @@
  * `fetchFn(url, { method, headers, body })` → { status, json() } é injetável para os testes.
  */
 
+import { descriptionFor, descriptionWithLink } from '../workout-description.js';
+export { descriptionFor, descriptionWithLink } from '../workout-description.js';
 import { stravaExerciseType } from '../strava-exercise-mapping.js';
 
 export { stravaExerciseType };
@@ -22,13 +24,11 @@ export const uploadStatusUrl = id => `${UPLOAD_URL}/${id}`;
 const POLL_EVERY_MS = 1500;   // o Strava pede 1 s ou mais entre consultas
 const POLL_MAX_MS = 60_000;
 const TIMEOUT_MS = 15_000;
-const STRAVA_DESC_MAX = 3500;
 const LB = 0.45359237;
 
 const isCardioSet = s => Number(s.minutes) > 0 && !(Number(s.reps) > 0);
 const liveSets = e => (e.sets || []).filter(s => !s.warmup);
 const kgOf = (v, unit) => Math.round((unit === 'lb' ? Number(v) * LB : Number(v)) * 100) / 100;
-const kgText = (v, unit) => String(Math.round(Number(v) * 100) / 100);
 const num = v => Number(v) || 0;
 
 /** Início e duração do treino. O openGym grava startedAt (ISO) e durationMin. */
@@ -79,45 +79,6 @@ function lift(type, s, unit) {
   return set;
 }
 
-/** Texto no formato do Lyfta (aprovado). */
-export function descriptionFor(w) {
-  const unit = w.unit === 'lb' ? 'lb' : 'kg';
-  const body = [];
-  let exercises = 0, sets = 0, volume = 0;
-  for (const e of w.exercises || []) {
-    const live = liveSets(e);
-    if (!live.length) continue;
-    exercises += 1;
-    body.push(titleCase(e.name || 'Exercise'));
-    live.forEach((s, i) => {
-      sets += 1;
-      if (isCardioSet(s)) body.push(`Set ${i + 1}: ${Math.round(num(s.minutes))} min`);
-      else if (s.sides) body.push(`Set ${i + 1}: L ${kgText(s.sides.left?.weight, unit)} x ${num(s.sides.left?.reps)} / R ${kgText(s.sides.right?.weight, unit)} x ${num(s.sides.right?.reps)}`);
-      else {
-        volume += kgOf(s.weight, unit) * num(s.reps);
-        body.push(`Set ${i + 1}: ${kgText(s.weight, unit)} ${unit} x ${num(s.reps)}`);
-      }
-    });
-    body.push('');
-  }
-  const head = ['Logged with openGym', ''];
-  if (Array.isArray(w.records) && w.records.length) head.push(`🥇 ${w.records.length} Records`);
-  head.push(`${exercises} Exercises, ${sets} Sets, ${Math.round(volume)} ${unit} lifted`, '');
-  return [...head, ...body].join('\n').trim();
-}
-
-// Appends the workout's link to the description. Strava caps descriptions, so the body is cut
-// before the link, never the link itself.
-export function descriptionWithLink(body, url) {
-  if (!url) return body;
-  const tail = `\n\nCheck the full workout on openGym:\n${url}`;
-  return body.slice(0, STRAVA_DESC_MAX - tail.length) + tail;
-}
-
-function titleCase(s) {
-  return String(s).replace(/\b[a-z]/g, c => c.toUpperCase());
-}
-
 /** Hora local com offset: o formato que o Strava quer em start_date_local (2026-12-08T15:33:51+01:00). */
 export function localIso(ms, offsetSec) {
   const d = new Date(ms + offsetSec * 1000);
@@ -131,7 +92,7 @@ export function localIso(ms, offsetSec) {
  * Envia o treino. Retorna o formato que o hub do strava.js já usa:
  * { ok, status, retry, msg, code, gone }; em sucesso também { activityId, uploadId }.
  */
-export async function deliverStructuredWorkout(w, { getToken, workoutId = w.id, utcOffsetSec = 0, name = 'Strength training', shareUrl = null,
+export async function deliverStructuredWorkout(w, { getToken, workoutId = w.id, utcOffsetSec = 0, name = 'Strength training', shareUrl = null, description,
                                     fetchFn = globalThis.fetch, now = Date.now,
                                     sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const token = await getToken();
@@ -144,7 +105,7 @@ export async function deliverStructuredWorkout(w, { getToken, workoutId = w.id, 
   form.append('data_type', 'json');
   form.append('sport_type', 'WeightTraining');
   form.append('name', String(name).slice(0, 120));
-  form.append('description', descriptionWithLink(descriptionFor(w), shareUrl));
+  form.append('description', description ?? descriptionWithLink(descriptionFor(w), shareUrl));
   form.append('elapsed_time', String(json.elapsed_time));
   form.append('start_date_local', localIso(start, utcOffsetSec));
   form.append('trainer', '1');
