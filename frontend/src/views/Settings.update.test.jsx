@@ -11,7 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 // flips the two gates (MOBILE flag, Capacitor platform) and watches whether Settings even
 // asks gitlab.com for the latest release.
 const mocks = vi.hoisted(() => {
-  const state = { S: null, MOBILE: false, android: false, channel: 'sideload' }
+  const state = { S: null, MOBILE: false, DEMO: false, android: false, channel: 'sideload' }
   state.snapshot = () => ({
     S: state.S,
     user: null,
@@ -51,6 +51,10 @@ vi.mock('../lib/mobile.js', () => ({
   isAndroid: () => Promise.resolve(mocks.android),
   shareExport: vi.fn(), syncReminder: vi.fn(),
 }))
+vi.mock('../lib/demo.js', async importOriginal => ({
+  ...await importOriginal(),
+  get DEMO() { return mocks.DEMO },
+}))
 vi.mock('../lib/update.js', () => ({
   checkForUpdate: (...a) => mocks.checkForUpdate(...a),
   downloadAndInstall: vi.fn(),
@@ -72,6 +76,7 @@ beforeEach(() => {
     gifSize: 'full', workouts: [], routines: [], exWeights: {},
   }
   mocks.MOBILE = false
+  mocks.DEMO = false
   mocks.android = false
   mocks.channel = 'sideload'
   mocks.checkForUpdate.mockClear()
@@ -171,6 +176,26 @@ describe('Settings — in-app update check', () => {
 })
 
 const versionRow = () => [...host.querySelectorAll('.lrow')].find(r => r.textContent.includes('Version'))
+describe('Settings → About: self-hosting version', () => {
+  it('shows the custom version immediately below Version on the web', async () => {
+    await mount()
+    expect(versionRow().textContent).not.toContain('+sha-')
+    expect(versionRow().nextElementSibling.textContent).toContain('Self-hosting version')
+    expect(versionRow().nextElementSibling.textContent).toContain('v' + __SELF_HOSTING_VERSION__)
+  })
+
+  it('does not show the web version on the native app', async () => {
+    mocks.MOBILE = true
+    await mount()
+    expect(host.textContent).not.toContain('Self-hosting version')
+  })
+
+  it('does not show the self-hosting version in the static demo', async () => {
+    mocks.DEMO = true
+    await mount()
+    expect(host.textContent).not.toContain('Self-hosting version')
+  })
+})
 describe('Settings → About: which APK this is', () => {
   it('the sideloaded APK names its kind and the animation size built in', async () => {
     mocks.MOBILE = true
