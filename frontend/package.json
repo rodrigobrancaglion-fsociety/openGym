@@ -2,7 +2,7 @@
   "name": "opengym-frontend",
   "private": true,
   "version": "1.4.7",
-  "version_self_hosting": "0.1.0",
+  "version_self_hosting": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

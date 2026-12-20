@@ -31,9 +31,15 @@ export function integrationRoutes({ json, readBody, readSession, hub, audit = ()
     'POST /api/integrations/connect': guard(async (req, res, user) => {
       const body = await readBody(req);
       const provider = typeof body.provider === 'string' ? body.provider.slice(0, 40) : '';
-      const out = hub.connect(user.id, provider, body);
+      const out = await hub.connect(user.id, provider, body);
       audit(req, 'integration.connect', { user, msg: `${provider}: ${out.connection.label}` });
       json(res, 200, out);
+    }),
+
+    'POST /api/integrations/verify': guard(async (req, res, user) => {
+      const body = await readBody(req);
+      const provider = typeof body.provider === 'string' ? body.provider.slice(0, 40) : '';
+      json(res, 200, await hub.verify(user.id, provider, body));
     }),
 
     'POST /api/integrations/update': guard(async (req, res, user) => {

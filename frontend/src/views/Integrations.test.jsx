@@ -84,6 +84,34 @@ const type = (input, v) => act(() => {
 })
 
 describe('the cards', () => {
+  it('explains personal Intervals setup to the server admin', async () => {
+    mocks.user = { id: 'u1', admin: true }
+    await mount()
+    expect(action('intervals-icu').textContent).toBe('Open')
+    act(() => action('intervals-icu').click())
+    await showSheet()
+    expect(sheetHost.textContent).toContain('INTEGRATIONS')
+  })
+
+  it('verifies and confirms an individual Intervals account', async () => {
+    mocks.user = { id: 'u1' }
+    mocks.config = { integrations: { providers: ['intervals-icu'] } }
+    mocks.answers['/api/integrations'] = { providers: [{ id: 'intervals-icu' }], connections: [] }
+    mocks.answers['/api/integrations/verify'] = { athleteId: 'i1', athlete: 'Athlete One' }
+    await mount()
+    expect(action('intervals-icu').textContent).toBe('Connect')
+    await act(async () => { action('intervals-icu').click() })
+    await showSheet()
+    type(sheetHost.querySelector('#intervals-athlete-id'), 'i1')
+    type(sheetHost.querySelector('#intervals-api-key'), 'key1')
+    expect(sheetHost.querySelector('#intervals-api-key').type).toBe('password')
+    await act(async () => { sheetBtn('Verify').click() })
+    expect(sheetHost.textContent).toContain('Athlete One')
+    expect(mocks.calls.some(([p]) => p === '/api/integrations/connect')).toBe(false)
+    await act(async () => { sheetBtn('Connect').click() })
+    expect(mocks.calls).toContainEqual(['/api/integrations/connect', { provider: 'intervals-icu', athleteId: 'i1', apiKey: 'key1' }])
+  })
+
   it('a guest in a browser: the health stores live in the phone app, webhooks need a server, nothing fake to connect', async () => {
     await mount()
     expect([...host.querySelectorAll('.sect-t')].map(e => e.textContent)).toEqual(['Health & devices', 'Works with', 'Training apps', 'Backups & calendar', 'Automation', 'AI & API', 'Sister apps'])

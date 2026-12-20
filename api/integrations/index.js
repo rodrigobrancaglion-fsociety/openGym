@@ -27,13 +27,16 @@ import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
 import { stravaProvider } from './providers/strava.js';
+import { intervalsIcuProvider } from './providers/intervals-icu.js';
+import { providerId } from './provider-ids.js';
 import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
+import { prepareWorkoutDescription } from './prepare-workout.js';
 
 const on = v => /^(1|true|yes|on)$/i.test(String(v || ''));
 
 /** The provider ids an admin switched on, known ones only. */
 export function enabledIds(env, known) {
-  const ids = String(env.INTEGRATIONS || '').split(/[\s,]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  const ids = String(env.INTEGRATIONS || '').split(/[\s,]+/).map(s => s.trim().toLowerCase()).filter(Boolean).map(providerId);
   const out = [];
   for (const id of ids) {
     if (!known.includes(id)) { console.warn(`INTEGRATIONS: "${id.slice(0, 30)}" is not an integration this server has, ignored`); continue; }
@@ -48,6 +51,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const allowLan = on(env.INTEGRATIONS_ALLOW_LAN);
   const all = {
     webhook: webhookProvider({ allowLan, transport, version }),
+    'intervals-icu': intervalsIcuProvider({ env, fetchFn }),
     strava: stravaProvider({
       env, fetchFn, now,
       afterActivityUpload: createStravaWorkoutPhotoExtension({ env, fetchFn, now }),
@@ -70,12 +74,20 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     store = createStore({ dir, key, now });
     outbox = createOutbox({
       file: path.join(dir, 'outbox.json'), now,
-      deliver: job => {
+      deliver: async job => {
         const p = providers[job.provider];
         const rec = store.get(job.uid, job.conn);
-        if (!p || !rec) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
+        if (!p || !rec || (p.owns && !p.owns(job.uid))) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
         if (rec.paused) return { defer: 3600_000 };
-        return p.deliver(job, name => store.reveal(job.uid, rec, name), extras(job.uid, rec));
+        const description = p.sharedWorkoutDescription && job.ev === 'workout.finished' && job.payload?.data?.workout
+          && (!p.needsWorkoutDescription || p.needsWorkoutDescription(job.payload.data.workout, rec.info))
+          ? await outbox.prepareWorkout(job, () => prepareWorkoutDescription(job.payload.data.workout, { env, fetchFn }),
+            id => !!providers[id]?.sharedWorkoutDescription)
+          : undefined;
+        const current = store.get(job.uid, job.conn);
+        if (!current) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
+        if (current.paused) return { defer: 3600_000 };
+        return p.deliver(job, name => store.reveal(job.uid, rec, name), { ...extras(job.uid, rec), description });
       },
       rateOf: job => {
         const p = providers[job.provider];
@@ -143,13 +155,14 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const off = () => fail(404, 'integrations are off on this server', 'off');
   const own = (uid, id) => {
     const rec = typeof id === 'string' ? store.get(uid, id) : null;
-    if (!rec || !providers[rec.provider]) fail(404, 'no such connection', 'missing');
+    if (!rec || !providers[rec.provider] || (providers[rec.provider].owns && !providers[rec.provider].owns(uid))) fail(404, 'no such connection', 'missing');
     return rec;
   };
 
   /** A connection as the app gets it: never a secret, never the full URL. */
   function view(uid, rec) {
-    const sealed = Object.keys(rec.secrets).length > 0 && Object.keys(rec.secrets).some(k => store.reveal(uid, rec, k) == null);
+    const sealed = (rec.provider === 'intervals-icu' && !rec.secrets.apiKey) ||
+      (Object.keys(rec.secrets).length > 0 && Object.keys(rec.secrets).some(k => store.reveal(uid, rec, k) == null));
     const counts = outbox.counts(uid, rec.id);
     return {
       id: rec.id, provider: rec.provider, label: rec.label, events: rec.events, paused: rec.paused,
@@ -170,23 +183,39 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     describe(uid) {
       if (!active) return { providers: [], connections: [] };
       return {
-        providers: ids.map(id => ({ id, kind: providers[id].kind, category: providers[id].category, events: providers[id].events, max: providers[id].max, ...(id === 'webhook' && allowLan ? { lan: true } : {}) })),
-        connections: store.list(uid).filter(r => providers[r.provider]).map(r => view(uid, r)),
+        providers: ids.filter(id => !providers[id].owns || providers[id].owns(uid)).map(id => ({ id, kind: providers[id].kind, category: providers[id].category, events: providers[id].events, max: providers[id].max, ...(id === 'webhook' && allowLan ? { lan: true } : {}) })),
+        connections: store.list(uid).filter(r => providers[r.provider] && (!providers[r.provider].owns || providers[r.provider].owns(uid))).map(r => view(uid, r)),
       };
+    },
+
+    async verify(uid, providerId, input) {
+      if (!active) off();
+      const p = providers[providerId];
+      if (!p?.verify || (p.owns && !p.owns(uid))) fail(404, 'no such integration', 'missing');
+      userLimit(uid, 'act');
+      return p.verify(input || {});
     },
 
     connect(uid, providerId, input) {
       if (!active) off();
       const p = providers[providerId];
       if (!p) fail(404, 'no such integration', 'missing');
+      if (p.owns && !p.owns(uid)) fail(404, 'no such integration', 'missing');
       userLimit(uid, 'act');
       if (store.list(uid).filter(r => r.provider === p.id).length >= p.max) fail(409, `at most ${p.max} of these per profile`, 'too-many');
       if (p.kind === 'oauth') fail(400, 'connect it through its sign-in', 'oauth');
-      const made = p.connect(input || {});
-      const id = newId('c');
-      const secrets = Object.fromEntries(Object.entries(made.secrets || {}).map(([k, v]) => [k, store.seal(uid, id, k, v)]));
-      const rec = store.add(uid, { id, provider: p.id, label: made.label, events: made.events, info: made.info, secrets, log: [{ at: now(), ev: 'connected', ok: true }] });
-      return { connection: view(uid, rec), ...(made.reveal ? { reveal: made.reveal } : {}) };
+      const finish = verified => {
+        // Verification can await the remote service. Recheck after it completes.
+        if (store.list(uid).filter(r => r.provider === p.id).length >= p.max) fail(409, 'This integration is already connected.', 'too-many');
+        if (p.uniqueInfo && store.hasInfo(p.id, p.uniqueInfo, verified[p.uniqueInfo]))
+          fail(409, 'This Intervals.icu athlete is already connected to an OpenGym account.', 'duplicate');
+        const made = p.connect(input || {}, verified);
+        const id = newId('c');
+        const secrets = Object.fromEntries(Object.entries(made.secrets || {}).map(([k, v]) => [k, store.seal(uid, id, k, v)]));
+        const rec = store.add(uid, { id, provider: p.id, label: made.label, events: made.events, info: made.info, secrets, log: [{ at: now(), ev: 'connected', ok: true }] });
+        return { connection: view(uid, rec), ...(made.reveal ? { reveal: made.reveal } : {}) };
+      };
+      return p.verify ? p.verify(input || {}).then(finish) : finish();
     },
 
     update(uid, id, input) {
@@ -279,7 +308,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       // Settings → Modules: Integrations off pauses every connection (nothing is queued meanwhile,
       // nothing is disconnected). Switched back on, the next new event goes out as usual.
       if (next?.modules?.integrations === false) return 0;
-      const conns = store.list(uid).filter(r => providers[r.provider] && !r.paused);
+      const conns = store.list(uid).filter(r => providers[r.provider] && (!providers[r.provider].owns || providers[r.provider].owns(uid)) && !r.paused);
       if (!conns.length) return 0;
       const evs = detectEvents(prev, next, { now: now(), active: running });
       let n = 0;

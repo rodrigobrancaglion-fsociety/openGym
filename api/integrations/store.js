@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWrite } from '../durable.js';
 import { seal, open } from './crypto.js';
+import { providerId } from './provider-ids.js';
 
 export const LOG_MAX = 50;
 export const MAX_CONNECTIONS = 20;
@@ -55,7 +56,7 @@ export function capRecord(r, now = Date.now()) {
     : null;
   return {
     id: str(r.id, 40),
-    provider: str(r.provider, 40),
+    provider: str(providerId(r.provider), 40),
     label: str(r.label, LABEL_MAX).trim(),
     createdAt: Number.isFinite(r.createdAt) ? r.createdAt : now,
     updatedAt: Number.isFinite(r.updatedAt) ? r.updatedAt : now,
@@ -83,7 +84,11 @@ export function createStore({ dir, key, now = Date.now }) {
     let list = [];
     try {
       const doc = JSON.parse(fs.readFileSync(fileOf(uid), 'utf8'));
-      if (Array.isArray(doc?.connections)) list = doc.connections.filter(plainObject).slice(0, MAX_CONNECTIONS).map(r => capRecord(r, now()));
+      if (Array.isArray(doc?.connections)) {
+        const old = doc.connections.filter(plainObject).slice(0, MAX_CONNECTIONS);
+        list = old.map(r => capRecord(r, now()));
+        if (old.some(r => providerId(r.provider) !== r.provider)) save(uid, list);
+      }
     } catch (e) {
       if (e.code !== 'ENOENT') console.error('integrations: cannot read the connections of', safeUid(uid), e.message);
     }
@@ -99,6 +104,14 @@ export function createStore({ dir, key, now = Date.now }) {
 
   const api = {
     list: uid => load(uid).map(r => ({ ...r })),
+    hasInfo(provider, field, value) {
+      // Include profiles not yet loaded in this process.
+      for (const file of fs.readdirSync(dir)) {
+        const match = /^u-([a-zA-Z0-9_-]{1,64})\.json$/.exec(file);
+        if (match && load(match[1]).some(r => r.provider === provider && r.info[field] === value)) return true;
+      }
+      return false;
+    },
     has: uid => load(uid).length > 0,
     get: (uid, id) => { const r = load(uid).find(x => x.id === id); return r ? { ...r } : null; },
     add(uid, rec) {

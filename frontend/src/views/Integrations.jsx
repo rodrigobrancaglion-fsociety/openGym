@@ -163,6 +163,10 @@ export default function IntegrationsPage({ android = false, ios = false }) {
         if (action === 'open') return infoSheet(card, t('Webhooks are off on this server. Add INTEGRATIONS=webhook to its .env and restart it.'), INTEGRATIONS_DOCS)
         if (action === 'connect') return addWebhookSheet(webhookCtx)
         return webhookListSheet(webhookCtx)
+      case 'intervals-icu':
+        if (action === 'open') return infoSheet(card, t('Add intervals-icu to INTEGRATIONS in the server .env, then restart the API.'), INTEGRATIONS_DOCS)
+        if (action === 'connect') return sheet(close => <ConnectIntervals close={close} server={server} toast={toast} />)
+        return intervalsSheet((server.data?.connections || []).find(c => c.provider === 'intervals-icu'), { server, toast })
       case 'strava':
         if (status === 'server') return infoSheet(card, t('Strava uploads come from your own openGym server, so they need one. Connect this device to it in Account.'))
         if (action === 'open') return infoSheet(card, t('Strava is off on this server. Register a Strava API app, then add strava to INTEGRATIONS and its STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET to the .env, and restart.'), INTEGRATIONS_DOCS + '#strava')
@@ -187,6 +191,7 @@ export default function IntegrationsPage({ android = false, ios = false }) {
     if (card.state.status === 'device' || card.state.status === 'server' || card.state.action === 'open' && card.id === 'webhook') return act(card)
     if (card.id === 'webhook') return card.state.action === 'connect' ? detailSheet(card, { act: () => act(card) }) : webhookListSheet(webhookCtx)
     if (card.id === 'strava' && card.state.action === 'manage') return act(card)
+    if (card.id === 'intervals-icu' && card.state.action === 'manage') return act(card)
     if (card.id === 'webdav' && card.state.action === 'manage') return webdavSheet()
     if (card.id === 'calendar' && card.state.action === 'manage') return calendarSheet(setCalendarState)
     if (card.id === 'opennutrition' && card.state.action === 'manage') return nutritionSheet()
@@ -508,6 +513,93 @@ const STRAVA_ERRORS = {
 function startStrava(card) {
   if (MOBILE) return infoSheet(card, t('Connect Strava once from openGym in a browser, signed in to your server. Your workouts then go up from the server, whichever device you log them on.'), INTEGRATIONS_DOCS + '#strava')
   window.location.assign(appBase().replace(/\/$/, '') + '/api/integrations/oauth/start?provider=strava')
+}
+
+function ConnectIntervals({ close, server, toast }) {
+  const [athleteId, setAthleteId] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [verified, setVerified] = useState(null)
+  const [problem, setProblem] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    if (!athleteId.trim() || !apiKey.trim() || busy) return
+    setBusy(true); setProblem(null)
+    const body = { provider: 'intervals-icu', athleteId: athleteId.trim(), apiKey: apiKey.trim() }
+    try {
+      if (!verified) {
+        setVerified(await api('/api/integrations/verify', { method: 'POST', body: JSON.stringify(body) }))
+      } else {
+        await api('/api/integrations/connect', { method: 'POST', body: JSON.stringify(body) })
+        setApiKey('')
+        await server.load()
+        toast?.(t('Intervals.icu connected.'))
+        close()
+      }
+    } catch (e) { setProblem(errText(e, t('Something went wrong'))) }
+    finally { setBusy(false) }
+  }
+  return <>
+    <SheetHead icon="dumbbell" title="Intervals.icu" />
+    {verified ? <>
+      <p className="intg-lead">{t('Confirm the Intervals.icu account for this connection.')}</p>
+      <p className="intg-lead" translate="no">{verified.athlete} · {verified.athleteId}</p>
+    </> : <>
+      <p className="intg-lead">{t('Enter your Intervals.icu Athlete ID and API Key from your account settings.')}</p>
+      <p className="intg-lead"><a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">{t('Open Intervals.icu settings')}</a></p>
+      <div className="intg-field">
+        <label className="intg-label" htmlFor="intervals-athlete-id">Athlete ID</label>
+        <TextField id="intervals-athlete-id" value={athleteId} onChange={e => setAthleteId(e.target.value)} maxLength={80} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </div>
+      <div className="intg-field">
+        <label className="intg-label" htmlFor="intervals-api-key">API Key</label>
+        <TextField id="intervals-api-key" type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} maxLength={512} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </div>
+    </>}
+    {problem && <div className="intg-problem" role="alert">{problem}</div>}
+    <div className="intg-btns">
+      <Button variant="primary" disabled={busy || !athleteId.trim() || !apiKey.trim()} onClick={submit}>{verified ? t('Connect') : t('Verify')}</Button>
+      {verified && <Button disabled={busy} onClick={() => { setVerified(null); setProblem(null) }}>{t('Back')}</Button>}
+      <Button disabled={busy} onClick={close}>{t('Cancel')}</Button>
+    </div>
+  </>
+}
+
+function intervalsSheet(conn, ctx) {
+  if (conn) sheet(close => <IntervalsDetail close={close} conn={conn} {...ctx} />)
+}
+
+function IntervalsDetail({ close, conn: initial, server, toast }) {
+  const [conn, setConn] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const call = async (path, body = {}, after) => {
+    setBusy(true)
+    try {
+      const r = await api('/api/integrations/' + path, { method: 'POST', body: JSON.stringify({ id: conn.id, ...body }) })
+      if (r?.connection) setConn(r.connection)
+      after?.(r)
+      server.load()
+    } catch (e) { toast?.(errText(e, t('Something went wrong'))) }
+    finally { setBusy(false) }
+  }
+  const disconnect = () => confirmSheet({
+    title: t('Disconnect Intervals.icu?'),
+    message: t('This stops personal uploads from openGym.'),
+    confirmText: t('Disconnect'), danger: true,
+    onConfirm: () => call('disconnect', {}, r => {
+      close()
+      toast?.(t('Intervals.icu disconnected.'))
+    }),
+  })
+  return <>
+    <SheetHead icon="dumbbell" title="Intervals.icu" status={statusOf(conn)} />
+    <p className="intg-lead" translate="no">{conn.info?.athlete || conn.label}</p>
+    {!conn.info?.athleteId && <p className="intg-problem">{t('Disconnect and reconnect with your Athlete ID and API Key to update this connection.')}</p>}
+    <p className="intg-lead">{t('Finished strength workouts are sent to Intervals.icu.')}</p>
+    <div className="sect-b intg-acts">
+      <ActRow icon="bolt" label={t('Check the connection')} disabled={busy} onClick={() => call('test', {}, r => toast?.(r?.ok ? t('Intervals.icu connected.') : t('Test failed: {0}', r?.msg || '')))} />
+    </div>
+    <DangerRow label={t('Disconnect')} disabled={busy} onClick={disconnect} />
+  </>
 }
 
 function stravaSheet(conn, ctx) {
