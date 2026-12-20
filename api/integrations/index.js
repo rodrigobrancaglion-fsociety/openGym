@@ -27,7 +27,7 @@ import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
 import { stravaProvider } from './providers/strava.js';
-import { intervalsPersonalProvider } from './providers/intervals-personal.js';
+import { intervalsPersonalProvider } from './providers/intervals-icu-personal.js';
 import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
 import { prepareWorkoutDescription } from './prepare-workout.js';
 
@@ -50,7 +50,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const allowLan = on(env.INTEGRATIONS_ALLOW_LAN);
   const all = {
     webhook: webhookProvider({ allowLan, transport, version }),
-    'intervals-personal': intervalsPersonalProvider({ env, fetchFn }),
+    'intervals-icu-personal': intervalsPersonalProvider({ env, fetchFn }),
     strava: stravaProvider({
       env, fetchFn, now,
       afterActivityUpload: createStravaWorkoutPhotoExtension({ env, fetchFn, now }),
@@ -160,7 +160,8 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
 
   /** A connection as the app gets it: never a secret, never the full URL. */
   function view(uid, rec) {
-    const sealed = Object.keys(rec.secrets).length > 0 && Object.keys(rec.secrets).some(k => store.reveal(uid, rec, k) == null);
+    const sealed = (rec.provider === 'intervals-icu-personal' && !rec.secrets.apiKey) ||
+      (Object.keys(rec.secrets).length > 0 && Object.keys(rec.secrets).some(k => store.reveal(uid, rec, k) == null));
     const counts = outbox.counts(uid, rec.id);
     return {
       id: rec.id, provider: rec.provider, label: rec.label, events: rec.events, paused: rec.paused,
@@ -186,6 +187,14 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       };
     },
 
+    async verify(uid, providerId, input) {
+      if (!active) off();
+      const p = providers[providerId];
+      if (!p?.verify || (p.owns && !p.owns(uid))) fail(404, 'no such integration', 'missing');
+      userLimit(uid, 'act');
+      return p.verify(input || {});
+    },
+
     connect(uid, providerId, input) {
       if (!active) off();
       const p = providers[providerId];
@@ -194,11 +203,18 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       userLimit(uid, 'act');
       if (store.list(uid).filter(r => r.provider === p.id).length >= p.max) fail(409, `at most ${p.max} of these per profile`, 'too-many');
       if (p.kind === 'oauth') fail(400, 'connect it through its sign-in', 'oauth');
-      const made = p.connect(input || {});
-      const id = newId('c');
-      const secrets = Object.fromEntries(Object.entries(made.secrets || {}).map(([k, v]) => [k, store.seal(uid, id, k, v)]));
-      const rec = store.add(uid, { id, provider: p.id, label: made.label, events: made.events, info: made.info, secrets, log: [{ at: now(), ev: 'connected', ok: true }] });
-      return { connection: view(uid, rec), ...(made.reveal ? { reveal: made.reveal } : {}) };
+      const finish = verified => {
+        // Verification can await the remote service. Recheck after it completes.
+        if (store.list(uid).filter(r => r.provider === p.id).length >= p.max) fail(409, 'This integration is already connected.', 'too-many');
+        if (p.uniqueInfo && store.hasInfo(p.id, p.uniqueInfo, verified[p.uniqueInfo]))
+          fail(409, 'This Intervals.icu athlete is already connected to an OpenGym account.', 'duplicate');
+        const made = p.connect(input || {}, verified);
+        const id = newId('c');
+        const secrets = Object.fromEntries(Object.entries(made.secrets || {}).map(([k, v]) => [k, store.seal(uid, id, k, v)]));
+        const rec = store.add(uid, { id, provider: p.id, label: made.label, events: made.events, info: made.info, secrets, log: [{ at: now(), ev: 'connected', ok: true }] });
+        return { connection: view(uid, rec), ...(made.reveal ? { reveal: made.reveal } : {}) };
+      };
+      return p.verify ? p.verify(input || {}).then(finish) : finish();
     },
 
     update(uid, id, input) {

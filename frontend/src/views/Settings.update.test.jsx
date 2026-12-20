@@ -171,6 +171,19 @@ describe('Settings — in-app update check', () => {
 })
 
 const versionRow = () => [...host.querySelectorAll('.lrow')].find(r => r.textContent.includes('Version'))
+describe('Settings → About: self-hosting version', () => {
+  it('shows the custom version immediately below Version on the web', async () => {
+    await mount()
+    expect(versionRow().nextElementSibling.textContent).toContain('Self-hosting version')
+    expect(versionRow().nextElementSibling.textContent).toContain('v' + __SELF_HOSTING_VERSION__)
+  })
+
+  it('does not show the web version on the native app', async () => {
+    mocks.MOBILE = true
+    await mount()
+    expect(host.textContent).not.toContain('Self-hosting version')
+  })
+})
 describe('Settings → About: which APK this is', () => {
   it('the sideloaded APK names its kind and the animation size built in', async () => {
     mocks.MOBILE = true

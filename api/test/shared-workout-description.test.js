@@ -13,6 +13,7 @@ test('Strava and Intervals receive the same description and create one short lin
   const fetchFn = async (url, opts = {}) => {
     calls.push({ url, opts });
     const reply = (status, data) => ({ status, ok: status < 300, json: async () => data });
+    if (url.endsWith('/athlete/0')) return reply(200, { id: 'i1', name: 'Test' });
     if (url.includes('/wk/')) return reply(201, { url: 'https://example.com/wk/shared' });
     if (url.includes('/oauth/token')) return reply(200, {
       access_token: 'access', refresh_token: 'refresh', expires_at: Math.floor(Date.now() / 1000) + 3600,
@@ -25,14 +26,14 @@ test('Strava and Intervals receive the same description and create one short lin
     throw new Error('Unexpected request');
   };
   const hub = createIntegrations({ dataDir: dir, secret: 's'.repeat(64), fetchFn, env: {
-    INTEGRATIONS: 'strava,intervals-personal', STRAVA_CLIENT_ID: '1', STRAVA_CLIENT_SECRET: 'secret',
+    INTEGRATIONS: 'strava,intervals-icu-personal', STRAVA_CLIENT_ID: '1', STRAVA_CLIENT_SECRET: 'secret',
     INTERVALS_API_KEY: 'key', INTERVALS_PERSONAL_PROFILE_ID: 'u1', CLOUDFLARE_SHORTLINK_KEY: 'link-key',
   } });
   const url = hub.oauthStart('u1', 'strava', 'https://example.com/callback');
   const { connection } = await hub.oauthFinish({ state: new URL(url).searchParams.get('state'),
     code: 'code', scope: 'read,activity:read,activity:write' }, 'u1');
   hub.update('u1', connection.id, { strength: true });
-  hub.connect('u1', 'intervals-personal', {});
+  await hub.connect('u1', 'intervals-icu-personal', { athleteId: 'i1', apiKey: 'key' });
   const now = Date.now();
   const workout = { id: 'w1', name: 'Push', start: now - 3600000, end: now,
     entries: [{ id: '0025', sets: [{ w: 60, r: 8, rpe: 8, done: true }] }] };
@@ -53,7 +54,7 @@ test('prepared text survives an outbox restart and is reused for another destina
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const options = { file: path.join(dir, 'outbox.json'), deliver: async () => ({ ok: true }) };
   const box = createOutbox(options);
-  for (const provider of ['strava', 'intervals-personal']) {
+  for (const provider of ['strava', 'intervals-icu-personal']) {
     box.enqueue({ id: provider, key: provider, uid: 'u1', conn: provider, provider,
       ev: 'workout.finished', payload: { data: { workout: { id: 'w1' } } } });
   }

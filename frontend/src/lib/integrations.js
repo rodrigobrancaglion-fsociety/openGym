@@ -42,7 +42,7 @@ export const CARDS = [
     syncs: ['Finished cardio workouts, with their time and distance.', 'Strength sessions as Weight Training, if you switch it on.', 'Sent by your server, from whichever device you logged on.'],
   },
   {
-    id: 'intervals-personal', cat: 'training', name: 'Intervals.icu (personal)', icon: 'dumbbell', tint: 'var(--blue)',
+    id: 'intervals-icu-personal', cat: 'training', name: 'Intervals.icu (personal)', icon: 'dumbbell', tint: 'var(--blue)',
     desc: 'Send strength workouts using the personal API key on your server.',
     syncs: ['Finished strength sessions include exercises, sets, reps and weights.'],
   },
@@ -155,7 +155,7 @@ export function cardState(id, ctx) {
       if (mine.some(c => c.status === 'attention')) return { status: 'attention', action: 'manage' }
       return mine.every(c => c.paused) ? { status: 'off', action: 'manage' } : { status: 'connected', action: 'manage' }
     }
-    case 'intervals-personal': {
+    case 'intervals-icu-personal': {
       if (ctx.demo || !ctx.user) return null
       if (!(ctx.offered || []).includes(id)) return ctx.admin ? { status: 'off', action: 'open' } : null
       if (!(ctx.server?.providers || []).some(p => p.id === id)) return null
@@ -207,7 +207,7 @@ export function cardState(id, ctx) {
 }
 
 // The module (lib/modules.js) a card belongs to: with it off, the card is not in the directory.
-export const CARD_MODULE = { 'apple-health': 'health', 'health-connect': 'health', webhook: 'integrations', mcp: 'integrations', calendar: 'integrations', 'intervals-personal': 'integrations', strava: 'integrations', coach: 'coach', opennutrition: 'integrations' }
+export const CARD_MODULE = { 'apple-health': 'health', 'health-connect': 'health', webhook: 'integrations', mcp: 'integrations', calendar: 'integrations', 'intervals-icu-personal': 'integrations', strava: 'integrations', coach: 'coach', opennutrition: 'integrations' }
 
 /** The directory for this device: categories with their visible cards, empty ones left out.
  *  `ctx.mod(id)` says whether a module is on (absent: all on). */

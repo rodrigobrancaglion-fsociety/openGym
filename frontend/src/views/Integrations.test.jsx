@@ -87,20 +87,29 @@ describe('the cards', () => {
   it('explains personal Intervals setup to the server admin', async () => {
     mocks.user = { id: 'u1', admin: true }
     await mount()
-    expect(action('intervals-personal').textContent).toBe('Open')
-    act(() => action('intervals-personal').click())
+    expect(action('intervals-icu-personal').textContent).toBe('Open')
+    act(() => action('intervals-icu-personal').click())
     await showSheet()
-    expect(sheetHost.textContent).toContain('INTERVALS_API_KEY')
+    expect(sheetHost.textContent).toContain('INTEGRATIONS')
   })
 
-  it('connects personal Intervals using the server configuration', async () => {
+  it('verifies and confirms an individual Intervals account', async () => {
     mocks.user = { id: 'u1' }
-    mocks.config = { integrations: { providers: ['intervals-personal'] } }
-    mocks.answers['/api/integrations'] = { providers: [{ id: 'intervals-personal' }], connections: [] }
+    mocks.config = { integrations: { providers: ['intervals-icu-personal'] } }
+    mocks.answers['/api/integrations'] = { providers: [{ id: 'intervals-icu-personal' }], connections: [] }
+    mocks.answers['/api/integrations/verify'] = { athleteId: 'i1', athlete: 'Athlete One' }
     await mount()
-    expect(action('intervals-personal').textContent).toBe('Connect')
-    await act(async () => { action('intervals-personal').click() })
-    expect(mocks.calls).toContainEqual(['/api/integrations/connect', { provider: 'intervals-personal' }])
+    expect(action('intervals-icu-personal').textContent).toBe('Connect')
+    await act(async () => { action('intervals-icu-personal').click() })
+    await showSheet()
+    type(sheetHost.querySelector('#intervals-athlete-id'), 'i1')
+    type(sheetHost.querySelector('#intervals-api-key'), 'key1')
+    expect(sheetHost.querySelector('#intervals-api-key').type).toBe('password')
+    await act(async () => { sheetBtn('Verify').click() })
+    expect(sheetHost.textContent).toContain('Athlete One')
+    expect(mocks.calls.some(([p]) => p === '/api/integrations/connect')).toBe(false)
+    await act(async () => { sheetBtn('Connect').click() })
+    expect(mocks.calls).toContainEqual(['/api/integrations/connect', { provider: 'intervals-icu-personal', athleteId: 'i1', apiKey: 'key1' }])
   })
 
   it('a guest in a browser: the health stores live in the phone app, webhooks need a server, nothing fake to connect', async () => {

@@ -1324,6 +1324,8 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             (lib/apk-variant.js): which one this is, so nobody has to guess from the file size. */}
         <Row icon="info" iconTint="var(--grey)" title={t('Version')} value={'v' + __APP_VERSION__}
           subtitle={MOBILE && selfUpdate ? t('{0} APK, animations at {1} px', VARIANT_NAMES[APK_VARIANT], BUILTIN_PX) : offline ? t('openGym Offline, no internet permission') : undefined} />
+        {!MOBILE && <Row icon="info" iconTint="var(--grey)" title={t('Self-hosting version')} value={'v' + __SELF_HOSTING_VERSION__}
+          subtitle={__SELF_HOSTING_BUILD__ ? `Build ${__SELF_HOSTING_BUILD__.replace(/^sha-/, '').slice(0, 12)}` : undefined} />}
         {MOBILE
           ? selfUpdate && <Row icon="download" iconTint="var(--green)"
               title={updateInfo?.hasUpdate ? t('Update to openGym v{0}', updateInfo.latestVersion) : t('Check for updates')}

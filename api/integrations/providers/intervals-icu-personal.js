@@ -70,30 +70,50 @@ export function intervalsActivity(w, description) {
 }
 
 export function intervalsPersonalProvider({ env = process.env, fetchFn = globalThis.fetch } = {}) {
-  const key = String(env.INTERVALS_API_KEY || '').trim();
-  const profile = String(env.INTERVALS_PERSONAL_PROFILE_ID || '').trim();
-  const send = async (url, opts = {}) => fetchFn(url, {
+  const send = async (key, url, opts = {}) => fetchFn(url, {
     ...opts, headers: { ...opts.headers, Authorization: 'Basic ' + Buffer.from('API_KEY:' + key).toString('base64') },
     signal: AbortSignal.timeout(20_000), redirect: 'error',
   });
+  const refuse = (status, message, code) => { throw Object.assign(new Error(message), { status, code }); };
+  const verify = async input => {
+    const athleteId = typeof input.athleteId === 'string' ? input.athleteId.trim() : '';
+    const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(athleteId) || !apiKey || apiKey.length > 512 || /[\s\x00-\x1f\x7f]/.test(apiKey))
+      refuse(400, 'Enter a valid Athlete ID and API Key.', 'input');
+    let response, athlete;
+    try {
+      response = await send(apiKey, 'https://intervals.icu/api/v1/athlete/0');
+      if (response.ok) athlete = await response.json();
+    } catch { refuse(502, 'Could not verify the Intervals.icu account. Try again.', 'network'); }
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) refuse(400, 'Intervals.icu rejected the API Key.', 'key');
+      refuse(502, 'Could not verify the Intervals.icu account. Try again.', 'upstream');
+    }
+    if (athlete?.id == null || String(athlete.id) !== athleteId)
+      refuse(400, 'The Athlete ID does not match the API Key.', 'mismatch');
+    return { athleteId, athlete: String(athlete.name || athleteId).slice(0, 100) };
+  };
   return {
-    id: 'intervals-personal', kind: 'personal', category: 'training', events: ['workout.finished'], sharedWorkoutDescription: true,
+    id: 'intervals-icu-personal', kind: 'personal', category: 'training', events: ['workout.finished'], sharedWorkoutDescription: true,
     needsWorkoutDescription: w => (w.exercises || []).some(e => (e.sets || []).some(s =>
       (s.sides ? [s.sides.left, s.sides.right] : [s]).some(part => part?.reps > 0))),
-    env: ['INTERVALS_API_KEY', 'INTERVALS_PERSONAL_PROFILE_ID'],
-    configured: e => !!String(e.INTERVALS_API_KEY || '').trim() && !!String(e.INTERVALS_PERSONAL_PROFILE_ID || '').trim(),
-    owns: uid => String(uid) === profile,
+    env: [],
+    configured: () => true,
     max: 1, rate: { capacity: 30, refillMs: 2000 }, connRate: { capacity: 5, refillMs: 12_000 },
-    connect: () => ({ label: 'Intervals.icu personal', events: ['workout.finished'], info: {}, secrets: {} }),
+    verify,
+    uniqueInfo: 'athleteId',
+    connect: (input, verified) => ({ label: 'Intervals.icu personal', events: ['workout.finished'], info: verified, secrets: { apiKey: input.apiKey.trim() } }),
     update: input => typeof input.paused === 'boolean' ? { paused: input.paused } : {},
     async deliver(job, reveal, { description } = {}) {
+      const key = reveal('apiKey');
+      if (!key) return { ok: false, retry: false, code: 'credentials', msg: 'Reconnect Intervals.icu with your Athlete ID and API Key.' };
       const workout = job.payload?.data?.workout;
       const activity = job.ev === 'test' ? null : intervalsActivity(workout, description);
       if (job.ev !== 'test' && !activity) return { ok: true, status: 0, msg: 'No strength sets to upload.' };
       try {
         const res = job.ev === 'test'
-          ? await send('https://intervals.icu/api/v1/athlete/0')
-          : await send(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([activity]) });
+          ? await send(key, 'https://intervals.icu/api/v1/athlete/0')
+          : await send(key, ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([activity]) });
         if (res.ok) {
           if (job.ev === 'test') return { ok: true, status: res.status };
           const result = await res.json();
@@ -103,7 +123,7 @@ export function intervalsPersonalProvider({ env = process.env, fetchFn = globalT
             const metadata = { description: activity.description,
               ...(activity.icu_rpe != null ? { icu_rpe: activity.icu_rpe } : {}) };
             try {
-              const update = await send('https://intervals.icu/api/v1/activity/' + encodeURIComponent(saved.id), {
+              const update = await send(key, 'https://intervals.icu/api/v1/activity/' + encodeURIComponent(saved.id), {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(metadata),
               });
               if (update.ok) return { ok: true, status: res.status };

@@ -72,7 +72,7 @@ jobs:
 
   deploy:
     needs: images
-    if: github.ref == 'refs/heads/main' && vars.GHCR_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: vps

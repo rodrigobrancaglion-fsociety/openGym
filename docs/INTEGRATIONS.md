@@ -244,16 +244,19 @@ from an older app, which does not say its zone, starts at the server's (`TZ`, UT
 
 ### Personal Intervals.icu strength upload
 
-For a single openGym profile, set these values in the server's private `.env`:
+Add `intervals-icu-personal` to the existing `INTEGRATIONS` list, restart the API,
+then connect **Intervals.icu (personal)** in Settings → Integrations from each
+openGym profile. Enter the Athlete ID and API Key, verify the returned athlete,
+and confirm. The server checks that the key matches the ID and stores the key
+encrypted for that profile. An athlete can be connected to one profile at a
+time. Disconnect old server-configured connections and reconnect using this
+flow before removing the old `INTERVALS_API_KEY` and
+`INTERVALS_PERSONAL_PROFILE_ID` values from `.env`.
 
-```text
-INTERVALS_API_KEY=your-personal-api-key
-INTERVALS_PERSONAL_PROFILE_ID=your-opengym-account-id
-```
-
-Add `intervals-personal` to the existing `INTEGRATIONS` list, restart the API,
-then connect **Intervals.icu (personal)** in Settings → Integrations while
-signed into that profile. The key stays on the server. Finished sessions with
+Intervals.icu's [API terms](https://www.intervals.icu/api-terms/) specify OAuth
+or another approved authorization process for multi-user applications.
+Confirm permission for personal-key use with Intervals.icu before using this
+flow with multiple athletes. Finished sessions with
 weighted or bodyweight rep sets are sent as manual strength activities. The
 mapping uses the catalogue's primary muscle tag when available. Timed-only
 sets and cardio are currently skipped. Exercise names are capitalized and the
@@ -300,7 +303,7 @@ written to disk. Switch providers on in `.env`:
 INTEGRATIONS=webhook
 ```
 
-Comma-separated: `webhook`, `strava`, `intervals-personal` (see above). Restart the api
+Comma-separated: `webhook`, `strava`, `intervals-icu-personal` (see above). Restart the api
 container after changing it.
 
 ### Webhooks to your home network (`INTEGRATIONS_ALLOW_LAN`)
