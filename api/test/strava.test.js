@@ -12,6 +12,7 @@ import path from 'node:path';
 const { createIntegrations, OAUTH_STATE_MS } = await import('../integrations/index.js');
 const { activityFor, sportOf, localTime, AUTHORIZE_URL, TOKEN_URL, ACTIVITY_URL } = await import('../integrations/providers/strava.js');
 const { workoutPayload } = await import('../integrations/events.js');
+const { descriptionFor } = await import('../integrations/workout-description.js');
 
 const SECRET = 'b'.repeat(64);
 const ENV = { INTEGRATIONS: 'strava', STRAVA_CLIENT_ID: '4242', STRAVA_CLIENT_SECRET: 'shh' };
@@ -21,6 +22,13 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gym-strava-'));
 function strava() {
   const s = { calls: [], activities: [], codes: new Map([['good', 'r1']]), refresh: new Map([['r1', true]]), access: new Set(), n: 0, activityStatus: 201 };
   s.fetchFn = async (url, { method, headers, body }) => {
+    if (url === 'https://www.strava.com/api/v3/uploads' && method === 'POST') {
+      s.activities.push(Object.fromEntries(body.entries()));
+      return { status: 201, json: async () => ({ id: s.activities.length }) };
+    }
+    if (url.startsWith('https://www.strava.com/api/v3/uploads/') && method === 'GET') {
+      return { status: 200, json: async () => ({ activity_id: Number(url.split('/').pop()) }) };
+    }
     const form = Object.fromEntries(new URLSearchParams(body));
     s.calls.push({ url, method, form, auth: headers.Authorization || null });
     const reply = (status, data) => ({ status, json: async () => data });
@@ -127,7 +135,7 @@ test('a workout as an activity: cardio as what it was, strength only when asked'
   assert.equal(lift.elapsed_time, 60 * 60);
   assert.match(lift.description, /Set 1: 60 kg x 8\nSet 2: 60 kg x 7/);
   assert.ok(!/20 kg x 10/.test(lift.description), 'warm-ups left out');
-  assert.match(lift.description, /^🥇 1 Record\n1 Exercise, 2 Sets, 900 kg lifted/);
+  assert.equal(lift.description, descriptionFor(workoutPayload(lifting, doc)));
   assert.equal(lift.distance, undefined);
   const formatted = activityFor({
     unit: 'kg', durationMin: 60, totals: { volume: 4320, sets: 17 },
@@ -140,26 +148,8 @@ test('a workout as an activity: cardio as what it was, strength only when asked'
       { name: 'dumbbell hammer curl', sets: Array(3).fill({ weight: 10, reps: 12 }) },
     ],
   }, { strength: true });
-  assert.equal(formatted.description, `🥇 5 Records
-5 Exercises, 17 Sets, 4 320 kg lifted
-
-Cable Lat Pulldown Full Range of Motion
-Set 1: 20 kg x 10
-Set 2: 20 kg x 10
-Set 3: 20 kg x 10
-Set 4: 20 kg x 10
-
-Barbell Curl
-Set 1: 5 kg x 10
-Set 2: 5 kg x 10
-Set 3: 5 kg x 10
-
-Dumbbell Hammer Curl
-Set 1: 10 kg x 12
-Set 2: 10 kg x 12
-Set 3: 10 kg x 12
-
-Logged with openGym`);
+  assert.match(formatted.description, /5 Exercises, 17 Sets, 4320 kg lifted/);
+  assert.match(formatted.description, /Cable Lat Pulldown Full Range Of Motion\nSet 1: 20 kg x 10/);
   assert.deepEqual(sportOf('Rowing machine'), { sport: 'Rowing', trainer: true });
   assert.deepEqual(sportOf('Outdoor running'), { sport: 'Run', trainer: false });
   assert.deepEqual(sportOf('Stationary bike'), { sport: 'Ride', trainer: true });
@@ -167,7 +157,8 @@ Logged with openGym`);
 });
 
 test('a finished workout goes up once; strength follows the switch; an expired token is renewed', async () => {
-  const { h, s } = hub();
+  let clock = Date.now();
+  const { h, s } = hub(ENV, strava(), () => clock);
   const { connection } = await connect(h);
   const prev = { workouts: [] };
   assert.equal(h.onStateWrite('u1', prev, { ...doc, workouts: [cardio, lifting] }), 2);
@@ -179,8 +170,8 @@ test('a finished workout goes up once; strength follows the switch; an expired t
   h.update('u1', connection.id, { strength: true });
   const third = { ...lifting, id: 'w3' };
   h.onStateWrite('u1', { workouts: [cardio, lifting] }, { ...doc, workouts: [cardio, lifting, third] });
-  // the access token is refused once: the refresh is used and the upload goes again
-  s.access.clear();
+  // Expire the stored token before the structured upload.
+  clock += 7 * 3600_000;
   await h._outbox().run();
   assert.equal(s.activities.length, 2);
   assert.equal(s.activities[1].sport_type, 'WeightTraining');

@@ -242,6 +242,27 @@ from an older app, which does not say its zone, starts at the server's (`TZ`, UT
 - If Strava stops taking the sign-in (revoked there, or replaced by another service on the same
   app), the card says *Needs attention* and Reconnect sets it up again.
 
+### Personal Intervals.icu strength upload
+
+For a single openGym profile, set these values in the server's private `.env`:
+
+```text
+INTERVALS_API_KEY=your-personal-api-key
+INTERVALS_PERSONAL_PROFILE_ID=your-opengym-account-id
+```
+
+Add `intervals-icu-personal` to the existing `INTEGRATIONS` list, restart the API,
+then connect **Intervals.icu (personal)** in Settings → Integrations while
+signed into that profile. The key stays on the server. Finished sessions with
+weighted or bodyweight rep sets are sent as manual strength activities. The
+mapping uses the catalogue's primary muscle tag when available. Timed-only
+sets and cardio are currently skipped. Exercise names are capitalized and the
+shared strength description is sent with the activity. RPE is the rounded mean
+of recorded working-set RPE values; warmups and unrated sets are excluded.
+When there are no ratings, RPE is left unset. Feel is left for the athlete
+to enter in Intervals.icu. Check the calendar if a request cannot
+be confirmed before retrying.
+
 ### Turning Strava on (self-hosters)
 
 Strava hands out one API application per Strava account, so every server needs its own:
@@ -279,7 +300,7 @@ written to disk. Switch providers on in `.env`:
 INTEGRATIONS=webhook
 ```
 
-Comma-separated: `webhook`, `strava` (see Strava above). Restart the api
+Comma-separated: `webhook`, `strava`, `intervals-icu-personal` (see above). Restart the api
 container after changing it.
 
 ### Webhooks to your home network (`INTEGRATIONS_ALLOW_LAN`)

@@ -86,7 +86,10 @@ const isWarmup = s => (s?.phase != null && s.phase !== '' ? s.phase === 'warmup'
 
 function setOut(s) {
   if (s?.sides && typeof s.sides === 'object' && s.sides.L && s.sides.R) {
-    return { sides: { left: setOut(s.sides.L), right: setOut(s.sides.R) } };
+    return { sides: { left: setOut(s.sides.L), right: setOut(s.sides.R) },
+      ...(num(s.rpe) != null ? { rpe: s.rpe } : {}),
+      ...(num(s.rir) != null ? { rir: s.rir } : {}),
+      ...(isWarmup(s) ? { warmup: true } : {}) };
   }
   const o = {};
   if (num(s.w) != null) o.weight = s.w;

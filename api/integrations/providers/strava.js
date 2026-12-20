@@ -18,9 +18,8 @@
  * `fetchFn` is the network, injectable for the tests: (url, { method, headers, body }) →
  * { status, json() }. */
 
-import { deliverStructuredWorkout, descriptionWithLink } from './strava-workout-structured.js';
-import { shareLinkFor } from '../share/cloudflare-shortlinks.js';
-import { buildRoutineBundle } from '../share/routine-bundle.js';
+import { deliverStructuredWorkout } from './strava-workout-structured.js';
+import { descriptionFor } from '../workout-description.js';
 
 export const AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 export const TOKEN_URL = 'https://www.strava.com/oauth/token';
@@ -31,8 +30,6 @@ const TIMEOUT_MS = 15_000;
 // instance stays well under them, a profile further still.
 const RATE = { capacity: 60, refillMs: 15_000 };
 const CONN_RATE = { capacity: 10, refillMs: 60_000 };
-const DESC_MAX = 3500;
-const SMALL_TITLE_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'the', 'to', 'up', 'via']);
 
 // What a cardio exercise is on Strava, by its name. The first that matches wins.
 const SPORTS = [
@@ -65,30 +62,11 @@ export function localTime(ms, zone = SERVER_ZONE) {
   return new Date(ms + offsetMin(zone, ms) * 60_000).toISOString().slice(0, 19);
 }
 
-const fmt = n => String(Math.round(n * 100) / 100);
-function titleCase(s) {
-  let first = true;
-  return String(s || '').toLocaleLowerCase('en-US').replace(/\b[a-z][a-z']*/g, word => {
-    const out = !first && SMALL_TITLE_WORDS.has(word) ? word : word[0].toLocaleUpperCase('en-US') + word.slice(1);
-    first = false;
-    return out;
-  });
-}
-function setText(s, unit) {
-  if (s.sides) return `L ${setText(s.sides.left, unit)} / R ${setText(s.sides.right, unit)}`;
-  if (isCardioSet(s)) {
-    const km = s.distanceKm != null ? s.distanceKm : (s.speedKmh ? s.speedKmh * s.minutes / 60 : null);
-    return [fmt(s.minutes) + ' min', km ? fmt(km) + ' km' : null, s.incline ? fmt(s.incline) + '%' : null].filter(Boolean).join(' · ');
-  }
-  if (s.seconds != null && !(s.reps > 0)) return (s.weight ? fmt(s.weight) + unit + ' × ' : '') + fmt(s.seconds) + ' s';
-  return (s.weight ? fmt(s.weight) + unit + ' × ' : '') + fmt(s.reps || 0);
-}
-
 /**
  * The activity for a workout (events.js workoutPayload), or null when there is nothing to send:
  * a strength-only workout with strength uploads off.
  */
-export function activityFor(w, { strength = false } = {}) {
+export function activityFor(w, { strength = false, description = undefined } = {}) {
   if (!w || typeof w !== 'object') return null;
   const exercises = Array.isArray(w.exercises) ? w.exercises : [];
   const cardio = exercises.filter(e => cardioOf(e).length);
@@ -104,48 +82,14 @@ export function activityFor(w, { strength = false } = {}) {
   const elapsed = asStrength || !cardioMin
     ? (w.durationMin > 0 ? w.durationMin * 60 : Math.max(60, Math.round(cardioMin * 60)))
     : Math.round(cardioMin * 60);
-  const unit = w.unit === 'lb' ? ' lb' : ' kg';
-  let description;
-  if (asStrength) {
-    const blocks = [];
-    let setCount = 0;
-    for (const e of exercises) {
-      const sets = (e.sets || []).filter(s => !s.warmup);
-      if (!sets.length) continue;
-      setCount += sets.length;
-      blocks.push(`${titleCase(e.name)}\n${sets.map((s, i) => `Set ${i + 1}: ${setText(s, unit).replace(/×/g, 'x')}`).join('\n')}`);
-    }
-    const recordCount = Array.isArray(w.records) ? w.records.length : 0;
-    const volume = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
-      .format(Number(w.totals?.volume) || 0).replace(/,/g, ' ');
-    const exerciseLabel = blocks.length === 1 ? 'Exercise' : 'Exercises';
-    const setLabel = setCount === 1 ? 'Set' : 'Sets';
-    const heading = [
-      recordCount ? `🥇 ${recordCount} ${recordCount === 1 ? 'Record' : 'Records'}` : null,
-      `${blocks.length} ${exerciseLabel}, ${setCount} ${setLabel}, ${volume}${unit} lifted`,
-    ].filter(Boolean).join('\n');
-    const sections = [heading, ...blocks];
-    if (w.note) sections.push(w.note);
-    sections.push('Logged with openGym');
-    description = sections.join('\n\n').slice(0, DESC_MAX);
-  } else {
-    const lines = [];
-    for (const e of cardio) {
-      const sets = (e.sets || []).filter(s => !s.warmup && isCardioSet(s));
-      if (sets.length) lines.push(`${e.name}: ${sets.map(s => setText(s, unit)).join(', ')}`);
-    }
-    if (Array.isArray(w.records) && w.records.length) lines.push(`PRs: ${w.records.map(r => r.name).join(', ')}`);
-    if (w.note) lines.push('', w.note);
-    lines.push('', 'Logged with openGym');
-    description = lines.join('\n').slice(0, DESC_MAX);
-  }
+  const activityDescription = description ?? descriptionFor(w);
   const name = (w.name || (asStrength ? 'Strength training' : main?.name) || 'Workout').slice(0, 120);
   return {
     name,
     sport_type: sport,
     start_date_local: w.startedAt ? localTime(Date.parse(w.startedAt), w.timeZone || SERVER_ZONE) : (w.date ? w.date + 'T12:00:00' : localTime(Date.now())),
     elapsed_time: Math.max(1, Math.round(elapsed)),
-    description,
+    description: activityDescription,
     ...(trainer ? { trainer: 1 } : {}),
     ...(!asStrength && distanceKm > 0 ? { distance: Math.round(distanceKm * 1000) } : {}),
   };
@@ -208,7 +152,9 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
   }
 
   return {
-    id: 'strava',
+    id: 'strava', sharedWorkoutDescription: true,
+    needsWorkoutDescription: (w, info) => (w.exercises || []).some(e =>
+      (e.sets || []).some(s => info?.strength === 'on' || isCardioSet(s))),
     kind: 'oauth',
     category: 'training',
     events: ['workout.finished'],
@@ -258,7 +204,7 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
     },
 
     /** One upload. `reveal(name)` opens a sealed secret, `reseal(map)` stores refreshed ones. */
-    async deliver(job, reveal, { reseal = () => {}, info = {} } = {}) {
+    async deliver(job, reveal, { reseal = () => {}, info = {}, description } = {}) {
       const w = job.payload?.data?.workout;
       if (job.ev === 'test') {
         // "Send test" checks the sign-in without posting an activity nobody did.
@@ -268,14 +214,11 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
       // Strength workouts use structured sets when enabled. Optional extensions can run after
       // the Strava activity exists without coupling this provider to their implementation.
       const structuredStrength = info.strength === 'on' && (w?.exercises || []).some(e => (e.sets || []).length);
-      const act = structuredStrength ? null : activityFor(w, { strength: info.strength === 'on' });
+      const act = structuredStrength ? null : activityFor(w, { strength: info.strength === 'on', description });
       if (!structuredStrength && !act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };
-      const shareUrl = env.CLOUDFLARE_SHORTLINK_KEY
-        ? await shareLinkFor(buildRoutineBundle(w, { unit: w.unit, from: w.sharerName }), { env, fetchFn })
-        : null;
       if (structuredStrength) {
         const workoutResult = await deliverStructuredWorkout(w, {
-          workoutId: w?.id, name: w?.name, fetchFn, now, shareUrl,
+          workoutId: w?.id, name: w?.name, fetchFn, now, description,
           utcOffsetSec: Number(info.utcOffsetSec) || Number(env.STRAVA_UTC_OFFSET_SEC) || 0,
           getToken: async () => {
             const t = reveal('access');
@@ -292,7 +235,6 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
           return { ...workoutResult, ...(extensionResult && typeof extensionResult === 'object' ? extensionResult : {}) };
         } catch { return workoutResult; }
       }
-      act.description = descriptionWithLink(act.description, shareUrl);
       let token = reveal('access');
       const exp = Number(reveal('expires')) || 0;
       if (!token || exp - now() < 120_000) {

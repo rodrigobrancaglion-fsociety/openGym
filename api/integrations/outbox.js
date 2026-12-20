@@ -21,6 +21,7 @@
  * are injectable so the tests can walk the clock. */
 import fs from 'node:fs';
 import { atomicWrite } from '../durable.js';
+import { providerId, deliveryKey } from './provider-ids.js';
 
 export const MAX_ATTEMPTS = 8;
 export const BASE_MS = 30_000;
@@ -65,6 +66,7 @@ const okKey = k => typeof k === 'string' && k.length > 0 && k.length <= 200;
 
 export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () => {}, now = Date.now, random = Math.random, concurrency = 2 }) {
   let st = { jobs: [], done: {}, failed: [] };
+  let migrated = false;
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (d && typeof d === 'object') {
@@ -73,11 +75,28 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
       st.failed = Array.isArray(d.failed) ? d.failed.filter(j => j && okKey(j.key)).slice(-FAILED_MAX) : [];
     }
   } catch (e) { if (e.code !== 'ENOENT') console.error('integrations: outbox unreadable, starting empty', e.message); }
+  for (const job of [...st.jobs, ...st.failed]) {
+    const provider = providerId(job.provider), key = deliveryKey(job.key);
+    if (provider !== job.provider || key !== job.key) {
+      job.provider = provider;
+      job.key = key;
+      migrated = true;
+    }
+  }
+  for (const key of Object.keys(st.done)) {
+    const next = deliveryKey(key);
+    if (next !== key) {
+      st.done[next] = Math.max(st.done[next] || 0, st.done[key]);
+      delete st.done[key];
+      migrated = true;
+    }
+  }
   // A job that was being sent when the process stopped is due again: at-least-once, and the
   // receiver gets the same delivery id to tell (docs/INTEGRATIONS.md).
   for (const j of st.jobs) delete j.running;
 
   const buckets = createBuckets({ now });
+  const preparations = new Map();
   let timer = null, kick = null, running = false, poke = null; // poke: wakes a pass that waits on a slow job
 
   function prune() {
@@ -176,9 +195,30 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
     } finally { running = false; }
   }
 
+  if (migrated) persist();
   return {
     enqueue,
     run,
+    // Save the shared preparation with each delivery for retries and restarts.
+    async prepareWorkout(job, prepare, accepts = () => true) {
+      if (typeof job.preparedDescription === 'string') return job.preparedDescription;
+      const id = job.payload?.data?.workout?.id;
+      if (!id || job.ev !== 'workout.finished') return undefined;
+      const key = JSON.stringify([job.uid, id]);
+      const matches = j => j.uid === job.uid && j.ev === job.ev
+        && j.payload?.data?.workout?.id === id && accepts(j.provider);
+      const existing = [...st.jobs, ...st.failed].find(j => matches(j) && typeof j.preparedDescription === 'string');
+      if (existing) return existing.preparedDescription;
+      if (!preparations.has(key)) {
+        const pending = Promise.resolve().then(prepare).then(description => {
+          for (const j of [...st.jobs, ...st.failed]) if (matches(j)) j.preparedDescription = description;
+          persist();
+          return description;
+        }).finally(() => preparations.delete(key));
+        preparations.set(key, pending);
+      }
+      return preparations.get(key);
+    },
     start(everyMs = 5000) { if (!timer) { timer = setInterval(run, everyMs); timer.unref?.(); } soon(); },
     stop() { clearInterval(timer); clearTimeout(kick); timer = null; kick = null; },
     /** The connection's failed jobs, queued again from attempt 0. Answers how many. */

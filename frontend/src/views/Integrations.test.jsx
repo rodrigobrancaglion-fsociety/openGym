@@ -84,6 +84,25 @@ const type = (input, v) => act(() => {
 })
 
 describe('the cards', () => {
+  it('explains personal Intervals setup to the server admin', async () => {
+    mocks.user = { id: 'u1', admin: true }
+    await mount()
+    expect(action('intervals-icu-personal').textContent).toBe('Open')
+    act(() => action('intervals-icu-personal').click())
+    await showSheet()
+    expect(sheetHost.textContent).toContain('INTERVALS_API_KEY')
+  })
+
+  it('connects personal Intervals using the server configuration', async () => {
+    mocks.user = { id: 'u1' }
+    mocks.config = { integrations: { providers: ['intervals-icu-personal'] } }
+    mocks.answers['/api/integrations'] = { providers: [{ id: 'intervals-icu-personal' }], connections: [] }
+    await mount()
+    expect(action('intervals-icu-personal').textContent).toBe('Connect')
+    await act(async () => { action('intervals-icu-personal').click() })
+    expect(mocks.calls).toContainEqual(['/api/integrations/connect', { provider: 'intervals-icu-personal' }])
+  })
+
   it('a guest in a browser: the health stores live in the phone app, webhooks need a server, nothing fake to connect', async () => {
     await mount()
     expect([...host.querySelectorAll('.sect-t')].map(e => e.textContent)).toEqual(['Health & devices', 'Works with', 'Training apps', 'Backups & calendar', 'Automation', 'AI & API', 'Sister apps'])
