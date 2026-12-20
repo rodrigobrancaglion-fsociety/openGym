@@ -5,3 +5,11 @@ data
 .env
 .git
 *.log
+.env.*
+**/.env
+**/.env.*
+coach-auth
+.deploy-backups
+.deploy-incoming
+.deploy-lock
+.deploy-image-tag
