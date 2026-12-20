@@ -27,7 +27,9 @@ import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
 import { stravaProvider } from './providers/strava.js';
+import { intervalsPersonalProvider } from './providers/intervals-personal.js';
 import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
+import { prepareWorkoutDescription } from './prepare-workout.js';
 
 const on = v => /^(1|true|yes|on)$/i.test(String(v || ''));
 
@@ -48,6 +50,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const allowLan = on(env.INTEGRATIONS_ALLOW_LAN);
   const all = {
     webhook: webhookProvider({ allowLan, transport, version }),
+    'intervals-personal': intervalsPersonalProvider({ env, fetchFn }),
     strava: stravaProvider({
       env, fetchFn, now,
       afterActivityUpload: createStravaWorkoutPhotoExtension({ env, fetchFn, now }),
@@ -70,12 +73,20 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     store = createStore({ dir, key, now });
     outbox = createOutbox({
       file: path.join(dir, 'outbox.json'), now,
-      deliver: job => {
+      deliver: async job => {
         const p = providers[job.provider];
         const rec = store.get(job.uid, job.conn);
-        if (!p || !rec) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
+        if (!p || !rec || (p.owns && !p.owns(job.uid))) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
         if (rec.paused) return { defer: 3600_000 };
-        return p.deliver(job, name => store.reveal(job.uid, rec, name), extras(job.uid, rec));
+        const description = p.sharedWorkoutDescription && job.ev === 'workout.finished' && job.payload?.data?.workout
+          && (!p.needsWorkoutDescription || p.needsWorkoutDescription(job.payload.data.workout, rec.info))
+          ? await outbox.prepareWorkout(job, () => prepareWorkoutDescription(job.payload.data.workout, { env, fetchFn }),
+            id => !!providers[id]?.sharedWorkoutDescription)
+          : undefined;
+        const current = store.get(job.uid, job.conn);
+        if (!current) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
+        if (current.paused) return { defer: 3600_000 };
+        return p.deliver(job, name => store.reveal(job.uid, rec, name), { ...extras(job.uid, rec), description });
       },
       rateOf: job => {
         const p = providers[job.provider];
@@ -143,7 +154,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
   const off = () => fail(404, 'integrations are off on this server', 'off');
   const own = (uid, id) => {
     const rec = typeof id === 'string' ? store.get(uid, id) : null;
-    if (!rec || !providers[rec.provider]) fail(404, 'no such connection', 'missing');
+    if (!rec || !providers[rec.provider] || (providers[rec.provider].owns && !providers[rec.provider].owns(uid))) fail(404, 'no such connection', 'missing');
     return rec;
   };
 
@@ -170,8 +181,8 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     describe(uid) {
       if (!active) return { providers: [], connections: [] };
       return {
-        providers: ids.map(id => ({ id, kind: providers[id].kind, category: providers[id].category, events: providers[id].events, max: providers[id].max, ...(id === 'webhook' && allowLan ? { lan: true } : {}) })),
-        connections: store.list(uid).filter(r => providers[r.provider]).map(r => view(uid, r)),
+        providers: ids.filter(id => !providers[id].owns || providers[id].owns(uid)).map(id => ({ id, kind: providers[id].kind, category: providers[id].category, events: providers[id].events, max: providers[id].max, ...(id === 'webhook' && allowLan ? { lan: true } : {}) })),
+        connections: store.list(uid).filter(r => providers[r.provider] && (!providers[r.provider].owns || providers[r.provider].owns(uid))).map(r => view(uid, r)),
       };
     },
 
@@ -179,6 +190,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       if (!active) off();
       const p = providers[providerId];
       if (!p) fail(404, 'no such integration', 'missing');
+      if (p.owns && !p.owns(uid)) fail(404, 'no such integration', 'missing');
       userLimit(uid, 'act');
       if (store.list(uid).filter(r => r.provider === p.id).length >= p.max) fail(409, `at most ${p.max} of these per profile`, 'too-many');
       if (p.kind === 'oauth') fail(400, 'connect it through its sign-in', 'oauth');
@@ -279,7 +291,7 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       // Settings → Modules: Integrations off pauses every connection (nothing is queued meanwhile,
       // nothing is disconnected). Switched back on, the next new event goes out as usual.
       if (next?.modules?.integrations === false) return 0;
-      const conns = store.list(uid).filter(r => providers[r.provider] && !r.paused);
+      const conns = store.list(uid).filter(r => providers[r.provider] && (!providers[r.provider].owns || providers[r.provider].owns(uid)) && !r.paused);
       if (!conns.length) return 0;
       const evs = detectEvents(prev, next, { now: now(), active: running });
       let n = 0;

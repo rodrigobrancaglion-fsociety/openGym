@@ -78,6 +78,7 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
   for (const j of st.jobs) delete j.running;
 
   const buckets = createBuckets({ now });
+  const preparations = new Map();
   let timer = null, kick = null, running = false, poke = null; // poke: wakes a pass that waits on a slow job
 
   function prune() {
@@ -179,6 +180,26 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
   return {
     enqueue,
     run,
+    // Save the shared preparation with each delivery for retries and restarts.
+    async prepareWorkout(job, prepare, accepts = () => true) {
+      if (typeof job.preparedDescription === 'string') return job.preparedDescription;
+      const id = job.payload?.data?.workout?.id;
+      if (!id || job.ev !== 'workout.finished') return undefined;
+      const key = JSON.stringify([job.uid, id]);
+      const matches = j => j.uid === job.uid && j.ev === job.ev
+        && j.payload?.data?.workout?.id === id && accepts(j.provider);
+      const existing = [...st.jobs, ...st.failed].find(j => matches(j) && typeof j.preparedDescription === 'string');
+      if (existing) return existing.preparedDescription;
+      if (!preparations.has(key)) {
+        const pending = Promise.resolve().then(prepare).then(description => {
+          for (const j of [...st.jobs, ...st.failed]) if (matches(j)) j.preparedDescription = description;
+          persist();
+          return description;
+        }).finally(() => preparations.delete(key));
+        preparations.set(key, pending);
+      }
+      return preparations.get(key);
+    },
     start(everyMs = 5000) { if (!timer) { timer = setInterval(run, everyMs); timer.unref?.(); } soon(); },
     stop() { clearInterval(timer); clearTimeout(kick); timer = null; kick = null; },
     /** The connection's failed jobs, queued again from attempt 0. Answers how many. */
