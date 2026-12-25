@@ -4,6 +4,19 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  'Share training apps': 'Compartilhar com apps de treino',
+  'Sync this workout to your server first.': 'Sincronize este treino com o servidor primeiro.',
+  'Could not load training apps. Try again.': 'Não foi possível carregar os apps de treino. Tente novamente.',
+  'Could not send this workout. Try again.': 'Não foi possível enviar este treino. Tente novamente.',
+  'No training apps connected.': 'Nenhum app de treino conectado.',
+  'Connect training apps': 'Conectar apps de treino',
+  'Check connection': 'Verificar conexão',
+  'Workout not supported': 'Treino não compatível',
+  'Send failed': 'Falha no envio',
+  'Check the training app before retrying. The activity may already exist.': 'Confira o app de treino antes de tentar novamente. A atividade pode já existir.',
+  'Sending…': 'Enviando…',
+  'Re-send': 'Reenviar',
+  'This workout was already sent. Sending again may create a duplicate.': 'Este treino já foi enviado. Reenviar pode criar uma duplicata.',
   // --- Community: someone else's routine or exercise says it is community-made (Discord 12-11) ---
   "Made by someone in the community, not by a coach. Train within your limits.": "Feito por alguém da comunidade, não por um treinador. Treine dentro dos seus limites.",
   // --- Home: change today's plan in rotation mode (#1974) ---

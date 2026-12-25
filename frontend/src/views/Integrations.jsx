@@ -142,6 +142,17 @@ export default function IntegrationsPage({ android = false, ios = false }) {
   const webhookCtx = { server, lan: !!config?.integrations?.lan, toast }
   // Back from Strava's sign-in (api/integrations/routes.js): ?intg=strava&connected=1 or &error=…
   const loc = useLocation()
+  const trainingSection = useRef(null)
+  useEffect(() => {
+    if (new URLSearchParams(loc.search).get('section') !== 'training') return
+    // Let the route mount and the closing sheet restore the document scroll first.
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        trainingSection.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [loc.search])
   useEffect(() => {
     const q = new URLSearchParams(loc.search)
     if (q.get('intg') !== 'strava') return
@@ -204,7 +215,8 @@ export default function IntegrationsPage({ android = false, ios = false }) {
   return <>
     <p className="sect-f intg-intro">{t('Only what you switch on talks to anything. The rest stays out of your way.')}</p>
     {server.error && <Section><Row icon="warning" iconTint="var(--orange)" title={t('Could not reach your server')} subtitle={t('Tap to try again')} onClick={() => server.load()} /></Section>}
-    {dir.map(cat => <div key={cat.id}>
+    {dir.map(cat => <div key={cat.id} ref={cat.id === 'training' ? trainingSection : undefined}
+      className={cat.id === 'training' ? 'integrations-training-section' : undefined}>
       <Section title={t(cat.title)}>
         {cat.cards.map(card => <Card key={card.id} card={card} onOpen={() => open(card)} onAction={() => act(card)} />)}
       </Section>

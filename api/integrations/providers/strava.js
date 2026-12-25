@@ -151,6 +151,42 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
     return { access: tok.access };
   }
 
+  // An explicit re-send should restore a deleted activity without creating
+  // duplicates when the original is still present on Strava.
+  async function findExistingWorkout(workout, activityId, token) {
+    const request = async url => {
+      const r = await fetchFn(url, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (r.status === 404) return null;
+      if (r.status === 429) throw { result: { ok: false, retry: true, retryAfterMs: 900_000, code: 'rate', msg: 'Strava says slow down.' } };
+      if (r.status === 401 || r.status === 403) throw { result: { ok: false, retry: false, gone: true, code: 'reconnect', msg: 'Reconnect Strava to check this activity.' } };
+      if (r.status >= 300) throw new Error('Strava lookup failed.');
+      return r.json();
+    };
+    try {
+      if (activityId && /^\d+$/.test(String(activityId))) {
+        const activity = await request('https://www.strava.com/api/v3/activities/' + activityId);
+        if (activity?.id) return { found: activity.id, activity };
+      }
+      const start = Date.parse(workout?.startedAt) || Date.parse(workout?.date + 'T12:00:00Z');
+      if (!Number.isFinite(start)) return { error: { ok: false, retry: false, code: 'date', msg: 'Cannot check the workout date on Strava.' } };
+      const base = 'openGym_' + workout.id;
+      const params = new URLSearchParams({ after: String(Math.floor(start / 1000) - 86400),
+        before: String(Math.floor(start / 1000) + 86400), per_page: '200' });
+      for (let page = 1; page <= 5; page++) {
+        params.set('page', String(page));
+        const list = await request('https://www.strava.com/api/v3/athlete/activities?' + params);
+        if (!Array.isArray(list)) throw new Error('Invalid Strava response.');
+        const found = list.find(a => a.external_id === base || (typeof a.external_id === 'string'
+          && a.external_id.startsWith(base + '_') && /^[0-9a-f-]{36}$/i.test(a.external_id.slice(base.length + 1))));
+        if (found?.id) return { found: found.id, activity: await request('https://www.strava.com/api/v3/activities/' + found.id) };
+        if (list.length < 200) return {};
+      }
+      return { error: { ok: false, retry: false, code: 'lookup', msg: 'Too many Strava activities to check safely.' } };
+    } catch (e) {
+      return { error: e?.result || { ok: false, retry: true, code: 'network', msg: 'Could not check Strava for an existing activity.' } };
+    }
+  }
+
   return {
     id: 'strava', sharedWorkoutDescription: true,
     needsWorkoutDescription: (w, info) => (w.exercises || []).some(e =>
@@ -195,6 +231,7 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
 
     connect() { throw Object.assign(new Error('connect Strava through its sign-in'), { status: 400, code: 'oauth' }); },
 
+
     /** The one setting: strength workouts too, as Weight Training. And pause. */
     update(input, rec) {
       const patch = {};
@@ -204,7 +241,7 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
     },
 
     /** One upload. `reveal(name)` opens a sealed secret, `reseal(map)` stores refreshed ones. */
-    async deliver(job, reveal, { reseal = () => {}, info = {}, description } = {}) {
+    async deliver(job, reveal, { reseal = () => {}, info = {}, description, saveStravaUpload } = {}) {
       const w = job.payload?.data?.workout;
       if (job.ev === 'test') {
         // "Send test" checks the sign-in without posting an activity nobody did.
@@ -216,9 +253,30 @@ export function stravaProvider({ env = process.env, fetchFn = globalThis.fetch, 
       const structuredStrength = info.strength === 'on' && (w?.exercises || []).some(e => (e.sets || []).length);
       const act = structuredStrength ? null : activityFor(w, { strength: info.strength === 'on', description });
       if (!structuredStrength && !act) return { ok: true, status: 0, msg: 'Nothing to upload: strength workouts are off.' };
+      if (job.stravaCheckExisting && !job.uploadId) {
+        let token = reveal('access');
+        if (!token || Number(reveal('expires')) - now() < 120_000) {
+          const r = await refresh(reveal, reseal);
+          if (r.error) return r.error;
+          token = r.access;
+        }
+        const existing = await findExistingWorkout(w, job.stravaActivityId, token);
+        if (existing.error) return existing.error;
+        if (existing.found) {
+          const result = { ok: true, status: 200, activityId: existing.found, duplicate: true };
+          const photoCount = existing.activity?.total_photo_count ?? existing.activity?.photos?.count;
+          if (afterUpload && w?.stravaPhoto && photoCount === 0) {
+            try { return { ...result, ...await afterUpload({ workout: w, result, reveal, reseal }) }; }
+            catch { return result; }
+          }
+          return result;
+        }
+      }
       if (structuredStrength) {
         const workoutResult = await deliverStructuredWorkout(w, {
           workoutId: w?.id, name: w?.name, fetchFn, now, description,
+          uploadId: job.uploadId, uploadStarted: job.stravaUploadStarted, saveUpload: saveStravaUpload,
+          resendId: job.stravaResendId,
           utcOffsetSec: Number(info.utcOffsetSec) || Number(env.STRAVA_UTC_OFFSET_SEC) || 0,
           getToken: async () => {
             const t = reveal('access');

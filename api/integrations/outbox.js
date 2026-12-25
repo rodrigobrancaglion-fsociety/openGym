@@ -20,6 +20,7 @@
  * Bounded: MAX_JOBS in all, MAX_PER_USER per profile, FAILED_MAX failures kept. `now` and `random`
  * are injectable so the tests can walk the clock. */
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite } from '../durable.js';
 import { providerId, deliveryKey } from './provider-ids.js';
 
@@ -65,7 +66,7 @@ export function createBuckets({ now = Date.now, maxKeys = 5000 } = {}) {
 const okKey = k => typeof k === 'string' && k.length > 0 && k.length <= 200;
 
 export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () => {}, now = Date.now, random = Math.random, concurrency = 2 }) {
-  let st = { jobs: [], done: {}, failed: [] };
+  let st = { jobs: [], done: {}, failed: [], trainingReceipts: {} };
   let migrated = false;
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -73,6 +74,7 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
       st.jobs = Array.isArray(d.jobs) ? d.jobs.filter(j => j && okKey(j.key)).slice(0, MAX_JOBS) : [];
       st.done = d.done && typeof d.done === 'object' && !Array.isArray(d.done) ? d.done : {};
       st.failed = Array.isArray(d.failed) ? d.failed.filter(j => j && okKey(j.key)).slice(-FAILED_MAX) : [];
+      st.trainingReceipts = d.trainingReceipts && typeof d.trainingReceipts === 'object' && !Array.isArray(d.trainingReceipts) ? d.trainingReceipts : {};
     }
   } catch (e) { if (e.code !== 'ENOENT') console.error('integrations: outbox unreadable, starting empty', e.message); }
   for (const job of [...st.jobs, ...st.failed]) {
@@ -83,12 +85,30 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
       migrated = true;
     }
   }
+  // Older structured uploads did not retain the upload id. Retrying them would
+  // submit the file again while Strava may still be processing the first one.
+  const uncertain = st.jobs.filter(j => j.provider === 'strava' && j.ev === 'workout.finished'
+    && !j.uploadId && (j.stravaUploadStarted || j.attempts > 0 || j.running));
+  if (uncertain.length) {
+    st.jobs = st.jobs.filter(j => !uncertain.includes(j));
+    st.failed = [...st.failed, ...uncertain.map(j => ({ ...j, running: false, failedAt: now(),
+      msg: 'Previous Strava upload was not confirmed. Check Strava before retrying.' }))].slice(-FAILED_MAX);
+    migrated = true;
+  }
   for (const key of Object.keys(st.done)) {
     const next = deliveryKey(key);
     if (next !== key) {
       st.done[next] = Math.max(st.done[next] || 0, st.done[key]);
       delete st.done[key];
       migrated = true;
+    }
+  }
+  // Recover recent training receipts from the older, expiring deduplication index.
+  for (const [key, at] of Object.entries(st.done)) {
+    const [provider, uid, conn, event] = key.split(':');
+    const base = key.split(':manual:')[0];
+    if (['strava', 'intervals-icu'].includes(provider) && event === 'workout.finished') {
+      if (!st.trainingReceipts[base] || st.trainingReceipts[base].at < at) st.trainingReceipts[base] = { at, uid, conn };
     }
   }
   // A job that was being sent when the process stopped is due again: at-least-once, and the
@@ -105,10 +125,13 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
     if (keys.length > DONE_MAX) keys = keys.sort((a, b) => st.done[a] - st.done[b]).slice(-DONE_MAX);
     if (keys.length !== Object.keys(st.done).length) st.done = Object.fromEntries(keys.map(k => [k, st.done[k]]));
   }
-  function persist() {
+  function persist(required = false) {
     prune();
     try { atomicWrite(file, JSON.stringify(st), 0o600); }
-    catch (e) { console.error('integrations: could not save the outbox', e.message); }
+    catch (e) {
+      console.error('integrations: could not save the outbox', e.message);
+      if (required) throw e;
+    }
   }
   const soon = () => {
     if (kick || !timer) return;
@@ -119,13 +142,15 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
   /** 'queued', 'duplicate' or 'full'. */
   function enqueue(job) {
     if (!okKey(job?.key)) throw new Error('job key required');
-    if (st.done[job.key] || st.jobs.some(j => j.key === job.key) || st.failed.some(j => j.key === job.key)) return 'duplicate';
+    if (st.done[job.key] || st.trainingReceipts[job.key] || st.jobs.some(j => j.key === job.key) || st.failed.some(j => j.key === job.key)) return 'duplicate';
     if (st.jobs.length >= MAX_JOBS || st.jobs.filter(j => j.uid === job.uid).length >= MAX_PER_USER) return 'full';
     const body = JSON.stringify(job.payload ?? null);
     if (body.length > PAYLOAD_MAX) return 'full';
     st.jobs.push({
       id: job.id, key: job.key, uid: job.uid, conn: job.conn, provider: job.provider, ev: job.ev,
       payload: job.payload ?? null, attempts: 0, createdAt: now(), nextAt: now(),
+      ...(job.stravaResendId ? { stravaResendId: job.stravaResendId } : {}),
+      ...(job.stravaCheckExisting ? { stravaCheckExisting: true, stravaActivityId: job.stravaActivityId } : {}),
     });
     persist();
     soon(); poke?.();
@@ -149,14 +174,19 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
     j.attempts += 1;
     if (res?.ok) {
       st.jobs = st.jobs.filter(x => x !== j);
-      st.done[j.key] = now();
+      const skipped = ['strava', 'intervals-icu'].includes(j.provider) && res.status === 0;
+      if (!skipped) st.done[j.key] = now();
+      if (!skipped && ['strava', 'intervals-icu'].includes(j.provider) && j.ev === 'workout.finished') {
+        st.trainingReceipts[j.key.split(':manual:')[0]] = { at: now(), uid: j.uid, conn: j.conn,
+          ...(j.provider === 'strava' && res.activityId ? { activityId: res.activityId } : {}) };
+      }
       onSettled(j, res, { final: true });
       return;
     }
     const final = !res?.retry || j.attempts >= MAX_ATTEMPTS;
     if (final) {
       st.jobs = st.jobs.filter(x => x !== j);
-      st.failed = [...st.failed, { ...j, failedAt: now(), msg: String(res?.msg || '').slice(0, 160) }].slice(-FAILED_MAX);
+      st.failed = [...st.failed, { ...j, failedAt: now(), failureCode: res?.code, msg: String(res?.msg || '').slice(0, 160) }].slice(-FAILED_MAX);
     } else {
       const after = Math.min(RETRY_AFTER_CAP_MS, Math.max(0, res.retryAfterMs || 0));
       j.nextAt = now() + Math.max(backoffDelay(j.attempts, random), after);
@@ -199,6 +229,56 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
   return {
     enqueue,
     run,
+    // Include explicit re-sends in the same logical workout's delivery status.
+    workoutStatus(key) {
+      const matches = k => k === key || k.startsWith(key + ':manual:');
+      const pending = st.jobs.find(j => matches(j.key));
+      if (pending) return { state: 'queued' };
+      const failed = st.failed.filter(j => matches(j.key)).sort((a, b) => b.failedAt - a.failedAt)[0];
+      const sent = Object.entries(st.done).filter(([k]) => matches(k)).sort((a, b) => b[1] - a[1])[0];
+      if (st.trainingReceipts[key] && (!sent || st.trainingReceipts[key].at > sent[1])) {
+        if (failed && failed.failedAt >= st.trainingReceipts[key].at) return { state: 'failed', message: failed.msg };
+        return { state: 'sent', at: st.trainingReceipts[key].at };
+      }
+      if (failed && (!sent || failed.failedAt >= sent[1])) return { state: 'failed', message: failed.msg };
+      return sent ? { state: 'sent', at: sent[1] } : { state: 'unknown' };
+    },
+    trainingReceipt(key) { return st.trainingReceipts[key] ? { ...st.trainingReceipts[key] } : null; },
+    retryWorkout(key, stravaCard = null) {
+      const back = st.failed.filter(j => j.key === key || j.key.startsWith(key + ':manual:'));
+      if (!back.length) return 0;
+      st.failed = st.failed.filter(j => !back.includes(j));
+      for (const j of back) {
+        const w = j.payload?.data?.workout;
+        if (j.provider === 'strava' && w && stravaCard) {
+          delete w.stravaPhoto; delete w.stravaPhotoType; delete w.stravaPhotoOmitted;
+          Object.assign(w, stravaCard);
+          if (w.stravaPhoto && JSON.stringify(j.payload).length > PAYLOAD_MAX) {
+            delete w.stravaPhoto; delete w.stravaPhotoType; w.stravaPhotoOmitted = 'outbox-size';
+          }
+        }
+        delete j.failedAt; delete j.msg; delete j.running;
+        if (j.failureCode === 'activity-deleted') {
+          delete j.uploadId; delete j.stravaUploadStarted;
+          j.stravaResendId = randomUUID();
+          j.stravaCheckExisting = true;
+        }
+        delete j.failureCode;
+        if (!j.uploadId) delete j.stravaUploadStarted;
+        j.attempts = 0; j.nextAt = now(); st.jobs.push(j);
+      }
+      persist(); soon(); poke?.();
+      return back.length;
+    },
+    // Persist the intent before POST and the id immediately after Strava accepts it.
+    // A restart between those steps requires a manual check before another POST.
+    saveStravaUpload(job, uploadId = null, clear = false) {
+      if (!st.jobs.includes(job)) throw new Error('Upload job is no longer queued.');
+      if (clear) { delete job.stravaUploadStarted; delete job.uploadId; }
+      else if (uploadId != null) { job.uploadId = String(uploadId); job.stravaUploadStarted = true; }
+      else job.stravaUploadStarted = true;
+      persist(true);
+    },
     // Save the shared preparation with each delivery for retries and restarts.
     async prepareWorkout(job, prepare, accepts = () => true) {
       if (typeof job.preparedDescription === 'string') return job.preparedDescription;
@@ -226,20 +306,32 @@ export function createOutbox({ file, deliver, rateOf = () => [], onSettled = () 
       const back = st.failed.filter(j => j.uid === uid && j.conn === conn);
       if (!back.length) return 0;
       st.failed = st.failed.filter(j => !back.includes(j));
-      for (const j of back) { delete j.failedAt; delete j.msg; st.jobs.push({ ...j, attempts: 0, nextAt: now() }); }
+      for (const j of back) {
+        delete j.failedAt; delete j.msg;
+        if (j.failureCode === 'activity-deleted') {
+          delete j.uploadId; delete j.stravaUploadStarted;
+          j.stravaResendId = randomUUID();
+          j.stravaCheckExisting = true;
+        }
+        delete j.failureCode;
+        if (!j.uploadId) delete j.stravaUploadStarted;
+        st.jobs.push({ ...j, attempts: 0, nextAt: now() });
+      }
       persist(); soon(); poke?.();
       return back.length;
     },
     dropConnection(uid, conn) {
-      const n = st.jobs.length + st.failed.length;
       st.jobs = st.jobs.filter(j => !(j.uid === uid && j.conn === conn));
       st.failed = st.failed.filter(j => !(j.uid === uid && j.conn === conn));
-      if (st.jobs.length + st.failed.length !== n) persist();
+      for (const k of Object.keys(st.done)) if (k.includes(':' + uid + ':' + conn + ':')) delete st.done[k];
+      for (const [k, r] of Object.entries(st.trainingReceipts)) if (r.uid === uid && r.conn === conn) delete st.trainingReceipts[k];
+      persist();
     },
     dropUser(uid) {
       st.jobs = st.jobs.filter(j => j.uid !== uid);
       st.failed = st.failed.filter(j => j.uid !== uid);
       for (const k of Object.keys(st.done)) if (k.includes(':' + uid + ':')) delete st.done[k];
+      for (const [k, r] of Object.entries(st.trainingReceipts)) if (r.uid === uid) delete st.trainingReceipts[k];
       persist();
     },
     counts(uid, conn) {

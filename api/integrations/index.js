@@ -26,13 +26,19 @@ import { createOutbox, createBuckets, PAYLOAD_MAX } from './outbox.js';
 import { deriveKey, newId } from './crypto.js';
 import { detectEvents, eventData, envelope, testData, EVENTS } from './events.js';
 import { webhookProvider } from './providers/webhook.js';
-import { stravaProvider } from './providers/strava.js';
-import { intervalsIcuProvider } from './providers/intervals-icu.js';
+import { stravaProvider, activityFor } from './providers/strava.js';
+import { intervalsIcuProvider, intervalsActivity } from './providers/intervals-icu.js';
 import { providerId } from './provider-ids.js';
 import { createStravaWorkoutPhotoExtension } from './providers/strava-workout-photo.js';
 import { prepareWorkoutDescription } from './prepare-workout.js';
 
 const on = v => /^(1|true|yes|on)$/i.test(String(v || ''));
+const transientCard = c => {
+  if (typeof c?.base64 === 'string' && c.type === 'image/jpeg' && c.base64.length <= 48 * 1024
+    && /^[A-Za-z0-9+/]+={0,2}$/.test(c.base64) && Buffer.from(c.base64, 'base64').subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))
+    return { stravaPhoto: c.base64, stravaPhotoType: 'image/jpeg' };
+  return c ? { stravaPhotoOmitted: 'render' } : {};
+};
 
 /** The provider ids an admin switched on, known ones only. */
 export function enabledIds(env, known) {
@@ -87,7 +93,10 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
         const current = store.get(job.uid, job.conn);
         if (!current) return { ok: false, retry: false, code: 'gone', msg: 'Disconnected.' };
         if (current.paused) return { defer: 3600_000 };
-        return p.deliver(job, name => store.reveal(job.uid, rec, name), { ...extras(job.uid, rec), description });
+        return p.deliver(job, name => store.reveal(job.uid, rec, name), {
+          ...extras(job.uid, rec), description,
+          saveStravaUpload: (id, clear = false) => outbox.saveStravaUpload(job, id, clear),
+        });
       },
       rateOf: job => {
         const p = providers[job.provider];
@@ -146,6 +155,12 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
       if (res?.ok) { r.status = 'ok'; r.failures = 0; r.lastOk = now(); r.lastError = null; return; }
       r.failures = (r.failures || 0) + 1;
       r.lastError = { at: now(), msg: res?.msg || 'Delivery failed.', code: res?.code };
+      // A deleted activity is a delivery failure, while the OAuth connection
+      // remains usable for other workouts and an explicit retry.
+      if (res?.code === 'activity-deleted' && !res?.gone) {
+        r.status = 'ok';
+        return;
+      }
       if (final || res?.gone) r.status = 'attention';
       if (res?.gone) r.paused = true;
     });
@@ -166,7 +181,8 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     const counts = outbox.counts(uid, rec.id);
     return {
       id: rec.id, provider: rec.provider, label: rec.label, events: rec.events, paused: rec.paused,
-      status: sealed || rec.status === 'attention' ? 'attention' : rec.paused ? 'paused' : 'connected',
+      status: sealed || (rec.status === 'attention' && rec.lastError?.code !== 'activity-deleted')
+        ? 'attention' : rec.paused ? 'paused' : 'connected',
       info: rec.info, createdAt: rec.createdAt, lastOk: rec.lastOk,
       lastError: sealed ? { at: rec.updatedAt, msg: 'Its settings cannot be read any more. Add it again.', code: 'sealed' } : rec.lastError,
       failures: rec.failures, queued: counts.queued, failed: counts.failed,
@@ -179,6 +195,60 @@ export function createIntegrations({ dataDir, secret, env = process.env, now = D
     ids,
     /** For /api/config: which integrations this server offers, or null for none. */
     publicConfig: () => (active ? { providers: ids, ...(allowLan ? { lan: true } : {}) } : null),
+
+    // Explicit sharing uses the saved workout without emitting a new finish event.
+    // In particular it must not apply the automatic event's age or connection-date limit.
+    workoutSharing(uid, doc, workoutId, { connectionId = null, force = false, userName = '', stravaCard = null } = {}) {
+      if (!active) off();
+      if (doc?.modules?.integrations === false) fail(409, 'Integrations are disabled.', 'disabled');
+      const workout = typeof workoutId === 'string' && workoutId.length > 0 && workoutId.length <= 80
+        ? doc?.workouts?.find(w => w.id != null ? String(w.id) === workoutId : `${w.d}|${w.start}` === workoutId) : null;
+      if (!workout) fail(409, 'Sync this workout to your server first.', 'workout-missing');
+      const connections = store.list(uid).filter(c => ['strava', 'intervals-icu'].includes(c.provider)
+        && providers[c.provider] && (!providers[c.provider].owns || providers[c.provider].owns(uid)));
+      const data = eventData({ type: 'workout.finished', data: { ...workout, id: workoutId } }, doc, userName);
+      const w = data.workout;
+      delete w.stravaPhoto; delete w.stravaPhotoType; delete w.stravaPhotoOmitted;
+      // Cards are transient, supplied by the device and never read from workout history.
+      // Accept only the small JPEG format produced by stravaShareCard.
+      const card = transientCard;
+      const keyOf = c => `${c.provider}:${uid}:${c.id}:workout.finished:${workoutId}`;
+      const eligible = c => c.provider === 'intervals-icu' ? !!intervalsActivity(w)
+        : (c.info?.strength === 'on' && w.exercises.some(e => e.sets.length > 0)) || !!activityFor(w, { strength: c.info?.strength === 'on' });
+      if (!connectionId) return connections.map(c => ({
+        id: c.id, provider: c.provider, paused: c.paused, attention: view(uid, c).status === 'attention',
+        eligible: eligible(c), ...outbox.workoutStatus(keyOf(c)),
+      }));
+      const c = connections.find(c => c.id === connectionId);
+      if (!c) fail(404, 'No such training app connection.', 'missing');
+      if (c.paused || view(uid, c).status === 'attention') fail(409, 'Reconnect or resume this integration first.', 'paused');
+      if (!eligible(c)) fail(409, 'This workout is not supported by this integration.', 'unsupported');
+      const key = keyOf(c);
+      const status = outbox.workoutStatus(key);
+      if (status.state === 'queued') return { state: 'queued' };
+      if (status.state === 'sent' && !force) return status;
+      if (status.state === 'failed' && !force) {
+        outbox.retryWorkout(key, c.provider === 'strava' && stravaCard ? card(stravaCard) : null);
+        return { state: 'queued' };
+      }
+      if (c.provider === 'strava') Object.assign(w, card(stravaCard));
+      const id = newId('evt');
+      const payload = envelope({ id, type: 'workout.finished', data, at: now() });
+      if (w.stravaPhoto && JSON.stringify(payload).length > PAYLOAD_MAX) {
+        delete w.stravaPhoto; delete w.stravaPhotoType; w.stravaPhotoOmitted = 'outbox-size';
+      }
+      const result = outbox.enqueue({
+        id, key: status.state === 'sent' || status.state === 'failed' ? key + ':manual:' + id : key,
+        uid, conn: c.id, provider: c.provider, ev: 'workout.finished',
+        payload, ...(c.provider === 'strava' && status.state === 'sent' ? {
+          stravaResendId: crypto.randomUUID(), stravaCheckExisting: true,
+          stravaActivityId: outbox.trainingReceipt(key)?.activityId,
+        } : {}),
+      });
+      if (result === 'full') fail(503, 'The delivery queue is full. Try again later.', 'queue-full');
+      return outbox.workoutStatus(key);
+    },
+
 
     describe(uid) {
       if (!active) return { providers: [], connections: [] };

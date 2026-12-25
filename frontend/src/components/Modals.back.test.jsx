@@ -6,8 +6,10 @@
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Modals from './Modals.jsx'
+import TrainingShareSheet from './TrainingShareSheet.jsx'
+import * as api from '../lib/api.js'
 import { useUI } from '../store/useUI.js'
 import { closeThenNav, nav, setNav } from '../lib/nav.js'
 
@@ -35,9 +37,34 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   useUI.setState({ sheets: [] })
+  vi.restoreAllMocks()
 })
 
 describe('a page that takes over a sheet\'s history entry', () => {
+  it('opens integrations from the actual training share button', async () => {
+    vi.spyOn(api, 'api').mockResolvedValue({ connections: [] })
+    await act(async () => { useUI.getState().openSheet(() => null) })
+    await act(async () => {
+      useUI.getState().openSheet(close => <TrainingShareSheet workout={{ id: 'w1', name: 'Push' }} close={close} />)
+    })
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Connect training apps')
+    expect(button).toBeTruthy()
+    await act(async () => { button.click() })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(here).toBe('/settings/integrations')
+    expect(useUI.getState().sheets).toHaveLength(0)
+  })
+  it('navigates from a sheet opened by a menu item', async () => {
+    let menuClose, shareClose
+    await act(async () => { useUI.getState().openSheet(c => { menuClose = c; return null }) })
+    await act(async () => {
+      menuClose()
+      useUI.getState().openSheet(c => { shareClose = c; return null })
+    })
+    await act(async () => { closeThenNav(shareClose, '/settings/integrations') })
+    expect(here).toBe('/settings/integrations')
+    expect(useUI.getState().sheets).toHaveLength(0)
+  })
   // Settings' back goes back while history.state.idx > 0, and up to its parent page otherwise.
   it('keeps its place in history, one past the page the sheet opened on', async () => {
     const workout = history.state.idx

@@ -84,6 +84,26 @@ const type = (input, v) => act(() => {
 })
 
 describe('the cards', () => {
+  it('scrolls to Training apps when opened from workout sharing', async () => {
+    const frames = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { frames.push(cb); return frames.length })
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+    const scroll = vi.fn()
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scroll
+    try {
+      mocks.search = '?section=training'
+      await mount()
+      while (frames.length) frames.shift()()
+      expect(scroll).toHaveBeenCalledOnce()
+      expect(scroll.mock.instances[0].querySelector('.sect-t').textContent).toBe('Training apps')
+      expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+      raf.mockRestore(); cancel.mockRestore()
+    }
+  })
+
   it('explains personal Intervals setup to the server admin', async () => {
     mocks.user = { id: 'u1', admin: true }
     await mount()

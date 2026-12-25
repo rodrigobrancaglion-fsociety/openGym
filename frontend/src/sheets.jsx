@@ -1,4 +1,5 @@
 import { tempoSheet } from './components/Tempo.jsx'
+import TrainingShareSheet from './components/TrainingShareSheet.jsx'
 import { useCircuit } from './store/useCircuit.js'
 import { CircuitResults } from './components/CircuitCard.jsx'
 import { normalizeTempo, repSec } from './lib/tempo.js'
@@ -4117,6 +4118,8 @@ function WorkoutDetail({ w, close, again }) {
           { icon: 'plus', label: t('Save as routine'), onClick: saveAsRoutine },
         ] },
         { title: t('Share'), items: [
+          { icon: 'share', label: t('Share training apps'), chevron: true,
+            onClick: () => ui().openSheet(close => <TrainingShareSheet workout={w} close={close} />) },
           { icon: 'person', label: t('Share with a friend'), sub: t('As a routine they can do too'), onClick: shareWithFriend },
           // A picture of the workout is a way to share it like the others, not Motivation's
           // (Discord): it stays with the module off, only its streak line goes (ShareWorkout).
