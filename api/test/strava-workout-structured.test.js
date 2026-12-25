@@ -109,3 +109,48 @@ test('deliverStructuredWorkout backs off on 429', async () => {
   assert.equal(r.retry, true);
 });
 
+test('a timed-out upload resumes by polling the saved id without posting again', async () => {
+  let time = 0;
+  const saved = [];
+  const first = fakeFetch([{ status: 201, body: { id: 77 } },
+    ...Array.from({ length: 41 }, () => ({ status: 200, body: { activity_id: null } }))]);
+  const pending = await deliverStructuredWorkout(workout, {
+    getToken: async () => 'tok', fetchFn: first.fetchFn, now: () => time,
+    sleep: async ms => { time += ms; }, saveUpload: (...args) => saved.push(args),
+  });
+  assert.equal(pending.retry, true);
+  assert.deepEqual(saved, [[null], ['77']]);
+  const second = fakeFetch([{ status: 200, body: { activity_id: 991 } }]);
+  const done = await deliverStructuredWorkout(workout, {
+    getToken: async () => 'tok', fetchFn: second.fetchFn, uploadId: '77',
+    uploadStarted: true, sleep: async () => {},
+  });
+  assert.equal(done.activityId, 991);
+  assert.deepEqual(second.calls.map(c => [c.method, c.url]), [['GET', 'https://www.strava.com/api/v3/uploads/77']]);
+});
+
+test('an uncertain POST is never automatically repeated', async () => {
+  let posts = 0;
+  const fetchFn = async () => { posts++; throw new Error('connection lost'); };
+  const first = await deliverStructuredWorkout(workout, { getToken: async () => 'tok', fetchFn });
+  assert.equal(first.retry, false);
+  const resumed = await deliverStructuredWorkout(workout, {
+    getToken: async () => 'tok', fetchFn, uploadStarted: true,
+  });
+  assert.equal(resumed.code, 'upload-uncertain');
+  assert.equal(posts, 1);
+});
+
+test('a deleted Strava activity ends polling and requires a manual resend', async () => {
+  const { fetchFn, calls } = fakeFetch([{ status: 200, body: {
+    status: 'The created activity has been deleted.', error: null, activity_id: null,
+  } }]);
+  const r = await deliverStructuredWorkout(workout, {
+    getToken: async () => 'tok', fetchFn, uploadId: '77', uploadStarted: true, sleep: async () => {},
+  });
+  assert.equal(r.code, 'activity-deleted');
+  assert.equal(r.retry, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+});
+

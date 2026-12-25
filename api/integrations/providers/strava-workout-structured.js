@@ -94,39 +94,70 @@ export function localIso(ms, offsetSec) {
  */
 export async function deliverStructuredWorkout(w, { getToken, workoutId = w.id, utcOffsetSec = 0, name = 'Strength training', shareUrl = null, description,
                                     fetchFn = globalThis.fetch, now = Date.now,
+                                    uploadId = null, uploadStarted = false, saveUpload, resendId = null,
                                     sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const token = await getToken();
   if (!token) return { ok: false, retry: false, gone: true, code: 'reconnect', msg: 'Reconnect Strava: no sign-in to upload with.' };
 
-  const json = strengthJson(w, { utcOffsetSec, creator: 'openGym' });
-  const { start } = spanOf(w);
-  const form = new FormData();
-  form.append('file', new Blob([JSON.stringify(json)], { type: 'application/json' }), `openGym_${workoutId}.json`);
-  form.append('data_type', 'json');
-  form.append('sport_type', 'WeightTraining');
-  form.append('name', String(name).slice(0, 120));
-  form.append('description', description ?? descriptionWithLink(descriptionFor(w), shareUrl));
-  form.append('elapsed_time', String(json.elapsed_time));
-  form.append('start_date_local', localIso(start, utcOffsetSec));
-  form.append('trainer', '1');
-  form.append('commute', '0');
-  form.append('external_id', `openGym_${workoutId}`);
+  const uncertain = () => ({ ok: false, retry: false, code: 'upload-uncertain',
+    msg: 'Previous Strava upload was not confirmed. Check Strava before retrying.' });
+  if (uploadStarted && !uploadId) return uncertain();
 
-  let up;
-  try { up = await fetchFn(UPLOAD_URL, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form, timeout: TIMEOUT_MS }); }
-  catch { return { ok: false, retry: true, code: 'network', msg: 'Could not reach Strava.' }; }
-  if (up.status === 429) return { ok: false, retry: true, retryAfterMs: 15 * 60_000, status: 429, code: 'rate', msg: 'Strava says slow down, trying again in 15 minutes.' };
-  if (up.status >= 500) return { ok: false, retry: true, status: up.status, code: 'http', msg: `Strava answered ${up.status}.` };
-  if (up.status === 401 || up.status === 403) return { ok: false, retry: false, gone: true, status: up.status, code: 'reconnect', msg: 'Reconnect Strava: it no longer lets openGym upload.' };
-  if (up.status >= 300) return { ok: false, retry: false, status: up.status, code: 'http', msg: `Strava refused the upload (${up.status}).` };
-  const uploadId = (await up.json()).id;
+  if (!uploadId) {
+    const json = strengthJson(w, { utcOffsetSec, creator: 'openGym' });
+    const { start } = spanOf(w);
+    // A confirmed deleted upload can retain its external ID at Strava.
+    // Only an explicit resend gets a new identity, which survives retries.
+    const externalId = `openGym_${workoutId}` + (resendId ? `_${resendId}` : '');
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify(json)], { type: 'application/json' }), `${externalId}.json`);
+    form.append('data_type', 'json');
+    form.append('sport_type', 'WeightTraining');
+    form.append('name', String(name).slice(0, 120));
+    form.append('description', description ?? descriptionWithLink(descriptionFor(w), shareUrl));
+    form.append('elapsed_time', String(json.elapsed_time));
+    form.append('start_date_local', localIso(start, utcOffsetSec));
+    form.append('trainer', '1');
+    form.append('commute', '0');
+    form.append('external_id', externalId);
+
+    await saveUpload?.(null);
+    let up;
+    try { up = await fetchFn(UPLOAD_URL, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form, signal: AbortSignal.timeout(TIMEOUT_MS) }); }
+    catch { return uncertain(); }
+    if (up.status === 429) {
+      await saveUpload?.(null, true);
+      return { ok: false, retry: true, retryAfterMs: 15 * 60_000, status: 429, code: 'rate', msg: 'Strava says slow down, trying again in 15 minutes.' };
+    }
+    if (up.status >= 500) return uncertain();
+    if (up.status === 401 || up.status === 403) return { ok: false, retry: false, gone: true, status: up.status, code: 'reconnect', msg: 'Reconnect Strava: it no longer lets openGym upload.' };
+    if (up.status >= 300) return { ok: false, retry: false, status: up.status, code: 'http', msg: `Strava refused the upload (${up.status}).` };
+    let data;
+    try { data = await up.json(); } catch { return uncertain(); }
+    const id = String(data?.id_str || data?.id || '');
+    if (!/^\d+$/.test(id)) return uncertain();
+    await saveUpload?.(id);
+    uploadId = id;
+  }
 
   const t0 = now();
   while (now() - t0 < POLL_MAX_MS) {
     await sleep(POLL_EVERY_MS);
     let j;
-    try { j = await (await fetchFn(uploadStatusUrl(uploadId), { method: 'GET', headers: { Authorization: `Bearer ${token}` }, timeout: TIMEOUT_MS })).json(); }
+    try {
+      const response = await fetchFn(uploadStatusUrl(uploadId), { method: 'GET', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (response.status === 401 || response.status === 403)
+        return { ok: false, retry: false, gone: true, status: response.status, code: 'reconnect', msg: 'Reconnect Strava to check this upload.' };
+      if (response.status === 429)
+        return { ok: false, retry: true, retryAfterMs: 15 * 60_000, status: 429, code: 'rate', msg: 'Strava says slow down, trying again in 15 minutes.' };
+      if (response.status >= 300) continue;
+      j = await response.json();
+    }
     catch { continue; }
+    if (/\bactivity has been deleted\b/i.test(String(j.status || ''))) {
+      return { ok: false, retry: false, code: 'activity-deleted', uploadId,
+        msg: 'Strava reports that the created activity was deleted. Check Strava before sending again.' };
+    }
     if (j.error) {
       const dup = /duplicate of activity (\d+)/i.exec(j.error);   // já foi enviado: não é erro
       if (dup) return { ok: true, status: 200, uploadId, activityId: Number(dup[1]), duplicate: true };

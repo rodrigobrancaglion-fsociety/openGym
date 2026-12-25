@@ -1,4 +1,9 @@
 import { memo } from 'react'
+import stravaLogo from '../assets/training-brands/strava.png'
+import intervalsLogo from '../assets/training-brands/intervals-icu.png'
+import hevyLogo from '../assets/training-brands/hevy.png'
+
+const trainingLogos = { trainingStrava: stravaLogo, trainingIntervals: intervalsLogo, trainingHevy: hevyLogo }
 
 // openGym icon set — hand-drawn on a 24×24 grid, stroke-based, single weight.
 //
@@ -236,6 +241,9 @@ export const ICON_NAMES = Object.keys(P)
  * <Icon name="flame" size={28} /> — explicit pixel size
  */
 function Icon({ name, size, className = '', style, ...rest }) {
+  if (trainingLogos[name]) return <img src={trainingLogos[name]} alt="" aria-hidden="true"
+    className={'brand-icon ' + className} data-icon={name}
+    style={{ width: size || '1em', height: size || '1em', ...style }} {...rest} />
   const d = P[name]
   if (!d) return null
   const s = size ? { width: size, height: size } : null

@@ -32,17 +32,17 @@ export const CARDS = [
     syncs: ['Finished workouts and weigh-ins go to Health Connect.', 'Heart rate from your watch fills in each set.', 'Weigh-ins from your smart scale land here.'],
   },
   {
-    id: 'hevy', cat: 'training', name: 'Hevy', icon: 'key', tint: 'var(--teal)',
+    id: 'hevy', cat: 'training', name: 'Hevy', icon: 'trainingHevy', tint: 'transparent',
     desc: 'Bring your Hevy history over with a Pro API key.',
     syncs: ['Workouts, routines and weigh-ins, once.', 'The key is used for this import and then forgotten.'],
   },
   {
-    id: 'strava', cat: 'training', name: 'Strava', icon: 'figureRun', tint: 'var(--orange)',
+    id: 'strava', cat: 'training', name: 'Strava', icon: 'trainingStrava', tint: 'transparent',
     desc: 'Your runs, rides and rows go up to Strava, strength too if you like.',
     syncs: ['Finished cardio workouts, with their time and distance.', 'Strength sessions as Weight Training, if you switch it on.', 'Sent by your server, from whichever device you logged on.'],
   },
   {
-    id: 'intervals-icu', cat: 'training', name: 'Intervals.icu', icon: 'dumbbell', tint: 'var(--blue)',
+    id: 'intervals-icu', cat: 'training', name: 'Intervals.icu', icon: 'trainingIntervals', tint: 'transparent',
     desc: 'Send strength workouts using the personal API key on your server.',
     syncs: ['Finished strength sessions include exercises, sets, reps and weights.'],
   },

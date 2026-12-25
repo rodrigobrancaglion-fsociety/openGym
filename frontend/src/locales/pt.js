@@ -1,5 +1,18 @@
 // Portuguese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Share training apps': 'Partilhar com aplicações de treino',
+  'Sync this workout to your server first.': 'Sincronize primeiro este treino com o servidor.',
+  'Could not load training apps. Try again.': 'Não foi possível carregar as aplicações de treino. Tente novamente.',
+  'Could not send this workout. Try again.': 'Não foi possível enviar este treino. Tente novamente.',
+  'No training apps connected.': 'Não há aplicações de treino ligadas.',
+  'Connect training apps': 'Ligar aplicações de treino',
+  'Check connection': 'Verificar ligação',
+  'Workout not supported': 'Treino não suportado',
+  'Send failed': 'Falha no envio',
+  'Check the training app before retrying. The activity may already exist.': 'Verifique a aplicação de treino antes de tentar novamente. A atividade pode já existir.',
+  'Sending…': 'A enviar…',
+  'Re-send': 'Voltar a enviar',
+  'This workout was already sent. Sending again may create a duplicate.': 'Este treino já foi enviado. Um novo envio pode criar um duplicado.',
   // --- Community: someone else's routine or exercise says it is community-made (Discord 12-11) ---
   "Made by someone in the community, not by a coach. Train within your limits.": "Feito por alguém da comunidade, não por um treinador. Treina dentro dos teus limites.",
   // --- Home: change today's plan in rotation mode (#1974) ---

@@ -4,7 +4,7 @@
  * looked up in the caller's own file, so another profile's id is simply "no such connection".
  * Documented in api/openapi.yaml (tag Integrations). */
 
-export function integrationRoutes({ json, readBody, readSession, hub, audit = () => {}, origin = 'http://localhost:8080' }) {
+export function integrationRoutes({ json, readBody, readSession, hub, readWorkoutState, audit = () => {}, origin = 'http://localhost:8080' }) {
   // OAuth (Strava): the browser goes to the provider and comes back here; both answers are
   // redirects, the second back to Settings → Integrations with how it went in the query.
   const base = String(origin).replace(/\/$/, '');
@@ -24,6 +24,24 @@ export function integrationRoutes({ json, readBody, readSession, hub, audit = ()
   const idOf = body => (typeof body?.id === 'string' ? body.id.slice(0, 40) : null);
 
   return {
+    'GET /api/integrations/workout': guard(async (req, res, user) => {
+      const workoutId = new URL(req.url, 'http://x').searchParams.get('workoutId');
+      json(res, 200, { connections: hub.workoutSharing(user.id, readWorkoutState(user.id), workoutId) });
+    }),
+
+    'POST /api/integrations/workout': guard(async (req, res, user) => {
+      const body = await readBody(req);
+      if (typeof body.connectionId !== 'string' || !body.connectionId || body.connectionId.length > 40) {
+        return json(res, 400, { error: 'A training app connection is required.' });
+      }
+      const result = hub.workoutSharing(user.id, readWorkoutState(user.id), body.workoutId, {
+        connectionId: body.connectionId, force: body.force === true, userName: user.name || '', stravaCard: body.stravaCard,
+      });
+      audit(req, 'integration.workout.share', { user, msg: 'Workout ' + String(body.workoutId).slice(0, 80) });
+      json(res, 200, result);
+    }),
+
+
     'GET /api/integrations': guard(async (req, res, user) => {
       json(res, 200, hub.describe(user.id));
     }),
