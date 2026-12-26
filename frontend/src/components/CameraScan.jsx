@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '../lib/i18n.js'
 import { decodeSource } from '../lib/scan-web.js'
 import { Button } from '../components/ui.jsx'
+import Icon from './Icon.jsx'
 
 // Live camera scanner for the browser/PWA (the app build uses ML Kit's own UI instead — see
 // lib/scan.js). Opens the rear camera into a <video>, decodes a frame every ~150 ms until a code
@@ -14,18 +15,29 @@ export default function CameraScan({ onFound, onCancel, importPhoto = false, onI
   const videoRef = useRef(null)
   const fileRef = useRef(null)
   const [error, setError] = useState(null)
+  const [processing, setProcessing] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   // `importPhoto`: with no camera, a screenshot of the code instead (Plan → Scan a QR code has no
   // form underneath that offers it, as the gym check-in does; night QA 146).
   const fromPhoto = async e => {
     const file = e.target.files && e.target.files[0]
     e.target.value = ''
     if (!file) return
+    setProcessing(true)
+    // Let the status paint before decoding a large photo on the main thread.
+    await new Promise(resolve => setTimeout(resolve, 40))
     try {
       const { importCodeFromImage } = await import('../lib/scan.js')
       const code = await importCodeFromImage(file)
-      if (code) onFound(code)
+      if (!mounted.current) return
+      if (code) await onFound(code)
       else onImportError?.(t('No code found in that image'))
-    } catch { onImportError?.(t('Could not read that image')) }
+    } catch (error) {
+      if (mounted.current) onImportError?.(error?.message === 'photo-timeout'
+        ? t('Reading the photo took too long. Try a closer photo.') : t('Could not read that image'))
+    }
+    finally { if (mounted.current) setProcessing(false) }
   }
 
   useEffect(() => {
@@ -64,7 +76,12 @@ export default function CameraScan({ onFound, onCancel, importPhoto = false, onI
 
   return <>
     <h3>{t('Scan')}</h3>
-    {error
+    {processing
+      ? <div className="qr-processing" role="status" aria-live="polite">
+          <span className="qr-processing-icon" aria-hidden="true"><Icon name="barbell" /></span>
+          <span>{t('Processing QR code…')}</span>
+        </div>
+      : error
       ? <div className="muted small" style={{ marginBottom: 16, lineHeight: 1.5 }}>
           {error === 'denied'
             ? t('Camera access was denied. Allow it in your browser and try again.')
@@ -78,7 +95,7 @@ export default function CameraScan({ onFound, onCancel, importPhoto = false, onI
           </div>
           <div className="muted small" style={{ textAlign: 'center', margin: '12px 0 16px' }}>{t('Point the camera at the QR code')}</div>
         </>}
-    {error && importPhoto && <>
+    {error && importPhoto && !processing && <>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={fromPhoto} />
       <Button variant="primary" icon="image" onClick={() => fileRef.current?.click()} style={{ marginBottom: 8 }}>{t('Import photo')}</Button>
     </>}

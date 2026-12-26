@@ -110,6 +110,7 @@ const appVersion = process.env.APP_BUILD ? `${pkgVersion}+${process.env.APP_BUIL
 const selfHostingVersion = pkg.version_self_hosting
 
 export default defineConfig({
+  worker: { format: 'es' },
   // __SEASON_CLOCK__: the seasonal QA date hook (src/lib/season-clock.js), only in a build made
   // with VITE_SEASON_CLOCK=1 for screenshots. false everywhere else, so the hook is compiled out.
   define: { __APP_VERSION__: JSON.stringify(appVersion), __SELF_HOSTING_VERSION__: JSON.stringify(selfHostingVersion), __SELF_HOSTING_BUILD__: JSON.stringify(process.env.APP_BUILD || ''), __SEASON_CLOCK__: JSON.stringify(process.env.VITE_SEASON_CLOCK === '1') },

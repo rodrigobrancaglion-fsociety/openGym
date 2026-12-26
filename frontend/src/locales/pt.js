@@ -1,5 +1,13 @@
 // Portuguese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Unlink all codes from this exercise?': 'Desligar todos os códigos deste exercício?',
+  'QR and NFC codes': 'Códigos QR e NFC',
+  'Add {0} to this workout?': 'Adicionar {0} a este treino?',
+  'Use {0}?': 'Utilizar {0}?',
+  'This code will be linked to the exercise.': 'Este código será ligado ao exercício.',
+  'Link and add': 'Ligar e adicionar',
+  'Link exercise': 'Ligar exercício',
+  'Use exercise': 'Utilizar exercício',
   'Share training apps': 'Partilhar com aplicações de treino',
   'Sync this workout to your server first.': 'Sincronize primeiro este treino com o servidor.',
   'Could not load training apps. Try again.': 'Não foi possível carregar as aplicações de treino. Tente novamente.',
@@ -1703,7 +1711,9 @@ export default {
   'Card added': 'Cartão adicionado',
   'That code type is not supported. Use a QR code or a barcode': 'Este tipo de código não é suportado. Usa um código QR ou um código de barras',
   'No code found in that image': 'Nenhum código encontrado nessa imagem',
+  'Processing QR code…': 'A processar o código QR…',
   'Could not read that image': 'Não foi possível ler essa imagem',
+  'Reading the photo took too long. Try a closer photo.': 'A leitura da fotografia demorou demasiado. Tente uma fotografia mais próxima.',
   'Camera permission is needed to scan. Enable it in Settings.': 'É necessária a permissão da câmara para digitalizar. Ativa-a nas Definições.',
   'Scanning is not available on this device.': 'A digitalização não está disponível neste dispositivo.',
   'Could not start the scanner': 'Não foi possível iniciar o scanner',

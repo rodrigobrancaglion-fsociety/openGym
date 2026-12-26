@@ -59,10 +59,10 @@ import CommunityBits from './components/CommunityBits.jsx'
 import './views/Community.css'
 import { SeasonDeco } from './components/Seasonal.jsx'
 import { useNfcSupported, nfcExerciseSheet } from './components/Nfc.jsx'
-import { codesOf, unlink, shownCode } from './lib/machine-codes.js'
+import { codesOf, unlink } from './lib/machine-codes.js'
 import { usesBands, withBandEx, setBandsOf, toggleSetBand, bandText, bandsOf } from './lib/bands.js'
 import { BandChips } from './components/Bands.jsx'
-import { Button, Slider, Switch, Segmented, SelectRow, Row, TextField, NumberField, MultiSelectRow, Check, openSelectSheet } from './components/ui.jsx'
+import { ActionList, Button, Slider, Switch, Segmented, SelectRow, Row, TextField, NumberField, MultiSelectRow, Check, openSelectSheet } from './components/ui.jsx'
 import { glyphOf, GLYPH_GROUPS, DEFAULT_GLYPH } from './lib/glyphs.js'
 import BodyMap from './components/BodyMap.jsx'
 import MuscleExplorer from './components/MuscleExplorer.jsx'
@@ -1590,6 +1590,47 @@ function FavButton({ id }) {
   </button>
 }
 
+export function MachineCodeButton({ ex, className = '' }) {
+  const codes = codesOf(useStore(s => s.S), ex.id)
+  if (ex.missing) return null
+  const label = t('Link a code on this machine') + ' · ' + (codes.length ? t('Connected') : t('Not connected yet'))
+  return <button type="button" className={'iconbtn machine-code-btn ' + className + (codes.length ? ' connected' : '')}
+    aria-label={label} title={label}
+    onClick={() => codes.length
+      ? ui().openSheet(close => <MachineCodeLinks ex={ex} close={close} />)
+      : import('./components/ScanMachine.jsx').then(m => m.linkMachineSheet(ex))}><Icon name="qr" /></button>
+}
+
+function MachineCodeLinks({ ex, close }) {
+  const codes = codesOf(useStore(s => s.S), ex.id)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const remove = () => {
+    useStore.getState().update(s => { codes.forEach(code => unlink(s, ex.id, code)) })
+    ui().toast(t('Code removed'))
+    close()
+  }
+  return <>
+    <h3>{t('QR and NFC codes')}</h3>
+    {confirmRemove ? <>
+      <p className="small muted">{t('Unlink all codes from this exercise?')}</p>
+      <ActionList items={[
+        { icon: 'trash', label: t('Unlink'), danger: true, onClick: remove },
+        { icon: 'chevronLeft', label: t('Cancel'), onClick: () => setConfirmRemove(false) },
+      ]} />
+    </> : <>
+    <div className="small" style={{ marginBottom: 16, color: 'var(--blue)' }}>{t('Connected')}</div>
+    <ActionList items={[
+      { icon: 'qr', label: t('Scan another code on this machine'), accent: true, onClick: () => {
+        import('./components/ScanMachine.jsx').then(m => m.linkMachineSheet(ex, close))
+      } },
+    ]} />
+    <ActionList items={[
+      { icon: 'trash', label: t('Unlink'), danger: true, onClick: () => codes.length > 1 ? setConfirmRemove(true) : remove() },
+    ]} />
+    </>}
+  </>
+}
+
 function ExerciseDetail({ ex, close }) {
   useLang() // the description and steps arrive in their own chunk the first time a sheet asks
   // The best and last time in the exercise's own weight unit (#657).
@@ -1597,7 +1638,6 @@ function ExerciseDetail({ ex, close }) {
   const last = lastEntryFor(st, ex.id)
   const best = bestWeightFor(st, ex.id, currentDbLoad(st, ex.id))
   const nfcOK = useNfcSupported()
-  const machineCodes = codesOf(useStore(s => s.S), ex.id)
   // Merge into… is offered for your own exercise, or a catalogue one with something logged or
   // planned to move.
   const canMerge = !ex.missing && (isCustomEx(ex) || (() => { const p = mergePreview(st, ex.id, null); return p.workouts + p.routines > 0 })())
@@ -1605,7 +1645,7 @@ function ExerciseDetail({ ex, close }) {
   return <>
     <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
       <h3 className={'exdetail-name ' + exerciseNameClass(ex)}>{exerciseNameFor(ex)}</h3>
-      <FavButton id={ex.id} />
+      <div className="row exercise-header-actions"><MachineCodeButton ex={ex} /><FavButton id={ex.id} /></div>
     </div>
     <Media ex={ex} />
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
@@ -1637,14 +1677,6 @@ function ExerciseDetail({ ex, close }) {
     {nfcOK && !ex.missing && <Button icon="nfc" style={{ marginTop: 4 }} onClick={() => nfcExerciseSheet(ex)}>{t('Write NFC sticker for this exercise')}</Button>}
     {/* Codes already on the machine (QR or NFC) that open this exercise (lib/machine-codes.js).
         The camera works on every platform, so this is not gated on nfcOK. Codes are text only. */}
-    {!ex.missing && <Button icon="qr" style={{ marginTop: 4 }} onClick={() => import('./components/ScanMachine.jsx').then(m => m.linkMachineSheet(ex))}>
-      {t('Link a code on this machine')}
-      {machineCodes.length > 0 && <span className="tag dim machine-code-count" style={{ marginInlineStart: 8 }}>{machineCodes.length}</span>}
-    </Button>}
-    {!ex.missing && machineCodes.map(code => <div key={code} className="row machine-code-row" style={{ gap: 8, margin: '4px 0' }}>
-      <span className="small muted machine-code-text" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{shownCode(code)}</span>
-      <button type="button" className="iconbtn" aria-label={t('Remove')} onClick={() => { update(s => { unlink(s, ex.id, code) }); toast(t('Code removed')) }}>✕</button>
-    </div>)}
     {/* Edit is an ordinary button with the others; Delete waits at the very end, apart (P6). */}
     {isCustomEx(ex) && <Button icon="pencil" style={{ marginTop: 8 }} onClick={() => { close(); customExSheet(ex) }}>{t('Edit')}</Button>}
     {/* The same exercise on another machine or at another gym, with a history of its own
@@ -2101,7 +2133,7 @@ function usageMap(st) {
 }
 // The swap pickers' own scope (#473): exercises sharing the swapped exercise's target muscle.
 const SAME = '≈'
-function ExercisePicker({ onPick, title, close, like, actionIcon, backups, askCoach, query }) {
+export function ExercisePicker({ onPick, title, close, like, actionIcon, backups, askCoach, query, scanWorkout, hideScan }) {
   const st = useStore(s => s.S)
   const isSwap = !!like || title === t('Swap exercise') || title === t('Replace exercise') || title === 'Swap exercise' || title === 'Replace exercise'
   const quickIcon = actionIcon || (isSwap ? 'swap' : 'plus')
@@ -2135,6 +2167,18 @@ function ExercisePicker({ onPick, title, close, like, actionIcon, backups, askCo
   const searchRef = useRef(null)
   const bpStrip = useRef(null), eqStrip = useRef(null), catStrip = useRef(null)
   const onSearchFocus = useSheetKeyboard(searchRef)
+  // Use the same machine-code lookup as the workout scanner. Keep the picker's
+  // normal selection flow so callers can configure the exercise before adding it.
+  const scanExercise = async () => {
+    const { scanMachineSheet } = await import('./components/ScanMachine.jsx')
+    scanMachineSheet({ confirm: true, workout: scanWorkout, onExercise: id => {
+      const ex = allExercises(useStore.getState().S).find(e => e.id === id)
+      if (!ex) { ui().toast(t('This sticker is for an exercise you don’t have.')); return }
+      if (id === like) { setQ(exerciseNameFor(ex)); setBp(''); return }
+      close()
+      onPick(ex, true)
+    } })
+  }
   const moreRef = useAutoMore(() => setShown(s => s + 50))
   const all = allExercises(st).filter(e => e.id !== like)
   // The search words, built while the phone is idle before the first letter (review 1.4.6).
@@ -2221,6 +2265,7 @@ function ExercisePicker({ onPick, title, close, like, actionIcon, backups, askCo
       <input ref={searchRef} className="input" placeholder={t('Search {0} exercises…', all.length)} value={q} onFocus={onSearchFocus} onChange={e => { setQ(e.target.value); setShown(50) }} />
       {narrowed && <span className="search-count" role="status" aria-label={exCount(f.length)}>{fmtNum(f.length)}</span>}
       {q && <button className="clear" onClick={() => { setQ(''); setShown(50) }} aria-label={t('Clear')}><Icon name="xmark" /></button>}</div>
+      {!hideScan && <button type="button" className="iconbtn ex-view-btn" aria-label={t('Scan QR code')} title={t('Scan QR code')} onClick={scanExercise}><Icon name="qr" /></button>}
       <ExerciseViewToggle /></div></div>
     {profile && !(like && profiles.length) && <div className="small dim row" style={{ margin: '8px 0 2px', gap: 6, alignItems: 'center' }}>
       <Icon name="kettlebell" style={{ fontSize: 'var(--fs-footnote)' }} />
@@ -2290,7 +2335,7 @@ function ExercisePicker({ onPick, title, close, like, actionIcon, backups, askCo
 // choice that filters only this list (#674).
 // `backups`: the slot's planned substitutes (lib/routine-backups.js), listed first in a swap.
 // `query`: the search it opens with (a scanned machine code's words, lib/machine-codes.js).
-export const exercisePicker = (onPick, { title, like, actionIcon, backups, askCoach, query } = {}) => ui().openSheet(close => <ExercisePicker onPick={onPick} title={title} like={like} actionIcon={actionIcon} backups={backups} askCoach={askCoach} query={query} close={close} />)
+export const exercisePicker = (onPick, { title, like, actionIcon, backups, askCoach, query, scanWorkout } = {}) => ui().openSheet(close => <ExercisePicker onPick={onPick} title={title} like={like} actionIcon={actionIcon} backups={backups} askCoach={askCoach} query={query} scanWorkout={scanWorkout} close={close} />)
 
 /** Start a safe swap for one exact active-workout occurrence. */
 // `opts.askCoach`: offered at the top of the picker when the Coach can answer (#1003).
@@ -3056,7 +3101,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     {ex.missing ? <h3 className={exerciseNameClass(ex)}>{exerciseNameFor(ex)}</h3>
       : <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
           <h3 className={exerciseNameClass(ex)}>{exerciseNameFor(ex)}</h3>
-          <FavButton id={ex.id} />
+          <div className="row exercise-header-actions"><MachineCodeButton ex={ex} /><FavButton id={ex.id} /></div>
         </div>}
     <Media ex={ex} notes={c.notes} />
     {/* The same tags the exercise detail sheet shows, secondaries included: choosing what goes

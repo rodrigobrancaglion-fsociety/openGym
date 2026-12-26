@@ -7,6 +7,7 @@
 import { useUI } from '../store/useUI.js'
 import { t } from '../lib/i18n.js'
 import { scanCode, webScanner, MODULE_MISSING } from '../lib/scan.js'
+import { nativePlatform } from '../lib/mobile.js'
 import { routeScannedText, shownText } from '../lib/scan-route.js'
 import { openRoutinePayload } from './RoutineShare.jsx'
 import { openLibraryLink } from './LibraryLink.jsx'
@@ -50,12 +51,30 @@ function scanErrorMessage(e) {
 }
 
 /** Opens the camera, reads one code and gives its text to `onText`. */
-export async function scanQrWith(onText) {
-  const camera = () => ui().openSheet(close => <CameraScan importPhoto onImportError={msg => ui().toast(msg)} onCancel={close} onFound={code => { close(); onText(code?.value) }} />)
+export async function scanQrWith(onText, { replaceSheet, onCancel, offerPhoto = false } = {}) {
+  const camera = () => {
+    const render = close => <CameraScan importPhoto onImportError={msg => ui().toast(msg)} onCancel={close} onFound={code => {
+      if (!replaceSheet) close()
+      return onText(code?.value)
+    }} />
+    if (replaceSheet) replaceSheet(render)
+    else ui().openSheet(render)
+  }
   if (await webScanner()) { camera(); return }
+  if (offerPhoto && await nativePlatform() === 'ios') {
+    const { default: NativeScanOptions } = await import('./NativeScanOptions.jsx')
+    const render = close => <NativeScanOptions onCancel={close} onError={msg => ui().toast(msg)} onFound={code => {
+      if (!replaceSheet) close()
+      return onText(code.value)
+    }} />
+    if (replaceSheet) replaceSheet(render)
+    else ui().openSheet(render)
+    return
+  }
   try {
     const code = await scanCode()
     if (code) await onText(code.value)
+    else onCancel?.()
   } catch (e) {
     // Google's scanner isn't on this phone yet (a Play services download): our own camera instead.
     if (e && e.message === MODULE_MISSING) { camera(); return }

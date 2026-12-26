@@ -4,6 +4,15 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  'Unlink all codes from this exercise?': 'Desvincular todos os códigos deste exercício?',
+  'QR and NFC codes': 'Códigos QR e NFC',
+  'Add {0} to this workout?': 'Adicionar {0} a este treino?',
+  'Use {0}?': 'Usar {0}?',
+  'This code will be linked to the exercise.': 'Este código será vinculado ao exercício.',
+  'Link and add': 'Vincular e adicionar',
+  'Link exercise': 'Vincular exercício',
+  'Use exercise': 'Usar exercício',
+  'Processing QR code…': 'Processando código QR…',
   'Share training apps': 'Compartilhar com apps de treino',
   'Sync this workout to your server first.': 'Sincronize este treino com o servidor primeiro.',
   'Could not load training apps. Try again.': 'Não foi possível carregar os apps de treino. Tente novamente.',
@@ -1779,6 +1788,7 @@ export const PT_BR_OVERRIDES = {
   'Import a photo of your membership card or scan it with the camera. No extra app needed at the gym, just open this screen.': 'Importe uma foto do seu cartão de sócio ou escaneie com a câmera. Nada de outro app na academia, é só abrir esta tela.',
   'Scan or import a code first': 'Primeiro escaneie ou importe um código',
   'Could not read that image': 'Não foi possível ler essa imagem',
+  'Reading the photo took too long. Try a closer photo.': 'A leitura da foto demorou demais. Tente uma foto mais próxima.',
   'Camera permission is needed to scan. Enable it in Settings.': 'É necessária a permissão da câmera para escanear. Ative-a nos Ajustes.',
   'Scanning is not available on this device.': 'O escaneamento não está disponível neste dispositivo.',
   'Could not start the scanner': 'Não foi possível iniciar o scanner',
@@ -2993,6 +3003,7 @@ export const PT_BR_OVERRIDES = {
   "Scan a machine to start freestyle": "Leia uma máquina para começar um treino livre",
   "Hold your phone to the machine’s NFC tag, or scan its QR code.": "Aproxime o celular da tag NFC da máquina ou leia o código QR dela.",
   "Read NFC tag": "Ler tag NFC",
+  "NFC is unavailable in this iOS build. Use a QR code instead.": "O NFC está indisponível nesta versão iOS. Use um código QR.",
   "Link a code on this machine": "Conectar um código desta máquina",
   "Link to an exercise…": "Conectar a um exercício…",
   "This code isn’t linked yet.": "Este código ainda não está conectado.",

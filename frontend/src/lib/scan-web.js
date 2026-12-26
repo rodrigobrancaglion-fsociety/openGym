@@ -45,18 +45,23 @@ export async function decodeImageData(img) {
 
 // Decode from anything drawImage accepts: <video>, <img>, ImageBitmap, canvas. The source is
 // scaled down to at most `max` px on its long edge — plenty for a QR, and it keeps jsQR fast
-// enough to run on every few video frames on a phone. A still photo gets more pixels (PHOTO_MAX):
-// the thin bars of a 1D code on a card that fills only part of the shot need them. Reuses one
+// enough to run on every few video frames on a phone. Reuses one
 // canvas across calls.
-const MAX = 800, PHOTO_MAX = 1600
+const MAX = 800
 let _canvas = null
+function makeCanvas() {
+  return typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
+}
+function checkDeadline(deadline) {
+  if (Date.now() >= deadline) throw new Error('photo-timeout')
+}
 export async function decodeSource(source, max = MAX) {
   const sw = source.videoWidth || source.naturalWidth || source.width || 0
   const sh = source.videoHeight || source.naturalHeight || source.height || 0
   if (!sw || !sh) return null
   const k = Math.min(1, max / Math.max(sw, sh))
   const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k))
-  if (!_canvas) _canvas = document.createElement('canvas')
+  if (!_canvas) _canvas = makeCanvas()
   _canvas.width = w; _canvas.height = h
   const ctx = _canvas.getContext('2d', { willReadFrequently: true })
   ctx.drawImage(source, 0, 0, w, h)
@@ -72,20 +77,121 @@ export async function decodeSource(source, max = MAX) {
   return decodeImageData(ctx.getImageData(0, 0, w, h))
 }
 
-// A picked File → { value, fmt } | null. createImageBitmap honours EXIF orientation where the
-// browser supports it, which matters for photos of a card taken in portrait.
-export async function importCodeFromImageWeb(file) {
-  if (!file) return null
-  let bmp
+// Overlapping regions let the QR reader ignore a screen, borders and other details around
+// a small code. Start in the middle, where a photographed code usually is.
+export function photoRegions(w, h) {
+  const short = Math.min(w, h)
+  const side = Math.max(1, Math.min(short, Math.round(short * 0.7 / 100) * 100 || short))
+  const xs = [...new Set([Math.round((w - side) / 2), 0, w - side])]
+  const ys = [...new Set([Math.round((h - side) / 2), Math.round((h - side) / 4),
+    Math.round(3 * (h - side) / 4), 0, h - side])]
+  return ys.flatMap(y => xs.map(x => ({ x, y, side })))
+}
+
+async function photoImage(file) {
+  // Some browsers expose createImageBitmap but cannot decode a particular photo with it.
   if (typeof createImageBitmap === 'function') {
-    bmp = await createImageBitmap(file)
-  } else {
-    bmp = await new Promise((resolve, reject) => {
+    try { return { image: await createImageBitmap(file), release: null } } catch { /* try img */ }
+  }
+  if (typeof document === 'undefined') throw new Error('photo-worker-unsupported')
+  const url = URL.createObjectURL(file)
+  try {
+    const image = await new Promise((resolve, reject) => {
       const img = new Image()
       img.onload = () => resolve(img)
       img.onerror = () => reject(new Error('bad image'))
-      img.src = URL.createObjectURL(file)
+      img.src = url
     })
+    return { image, release: () => URL.revokeObjectURL(url) }
+  } catch (e) { URL.revokeObjectURL(url); throw e }
+}
+
+// Draw a whole photo or a crop at a bounded size. Large phone photos can contain
+// tens of millions of pixels, while a QR usually needs far fewer for the first pass.
+function photoPixels(image, canvas, x, y, width, height, max) {
+  const scale = Math.min(1, max / Math.max(width, height))
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
+  canvas.width = w; canvas.height = h
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(image, x, y, width, height, 0, 0, w, h)
+  return ctx.getImageData(0, 0, w, h)
+}
+
+// A picked File → { value, fmt } | null. Try small, likely views first and
+// reserve the expensive second decoder and overlapping crops for difficult photos.
+export async function importCodeFromImageWeb(file, { deadline = Infinity } = {}) {
+  if (!file) return null
+  checkDeadline(deadline)
+  const { image, release } = await photoImage(file)
+  try {
+    checkDeadline(deadline)
+    const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height
+    if (!w || !h) return null
+    const crop = makeCanvas()
+    const jsQR = await loadJsQr()
+    const qr = (pixels, inversionAttempts = 'dontInvert') => {
+      const hit = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts })
+      return hit?.data ? { value: hit.data, fmt: 'qrcode' } : null
+    }
+    const small = photoPixels(image, crop, 0, 0, w, h, 768)
+    const detector = nativeDetector()
+    if (detector) {
+      try {
+        const found = (await detector.detect(crop))?.find(x => x.rawValue)
+        if (found) return { value: found.rawValue, fmt: normalizeFmt(found.format) || 'qrcode' }
+      } catch { /* continue with the local readers */ }
+    }
+    let hit = qr(small)
+    if (hit) return hit
+    // Screens photographed by a phone can contain fine moiré patterns. A
+    // slightly larger view or the second reader often recovers them directly.
+    checkDeadline(deadline)
+    const medium = photoPixels(image, crop, 0, 0, w, h, 960)
+    hit = qr(medium)
+    if (hit) return hit
+    const { decodeQrFallback } = await import('./qr-fallback.js')
+    for (const pixels of [small, medium]) {
+      checkDeadline(deadline)
+      const value = await decodeQrFallback(pixels)
+      if (value) return { value, fmt: 'qrcode' }
+    }
+    const regions = photoRegions(w, h)
+    // A code photographed up close is usually centered. Preserve more detail
+    // here before trying a full-resolution search.
+    const center = regions[0]
+    checkDeadline(deadline)
+    const middle = photoPixels(image, crop, center.x, center.y, center.side, center.side, 900)
+    hit = qr(middle)
+    if (hit) return hit
+    // Check nearby areas before invoking the slower perspective reader.
+    for (const { x, y, side } of regions.slice(1, 4)) {
+      checkDeadline(deadline)
+      hit = qr(photoPixels(image, crop, x, y, side, side, 850))
+      if (hit) return hit
+    }
+    checkDeadline(deadline)
+    const full = photoPixels(image, crop, 0, 0, w, h, 1400)
+    hit = qr(full, 'attemptBoth')
+    if (hit) return hit
+    const barcode = decodeBarcodeImage(full)
+    if (barcode) return barcode
+    // The alternate reader helps with perspective and logos. Run it on the
+    // center before expanding to all regions.
+    checkDeadline(deadline)
+    for (const pixels of [middle, full]) {
+      checkDeadline(deadline)
+      const value = await decodeQrFallback(pixels)
+      if (value) return { value, fmt: 'qrcode' }
+    }
+    for (const { x, y, side } of regions.slice(4)) {
+      checkDeadline(deadline)
+      hit = qr(photoPixels(image, crop, x, y, side, side, 850))
+      if (hit) return hit
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    return null
+  } finally {
+    if (image.close) image.close()
+    release?.()
   }
-  try { return await decodeSource(bmp, PHOTO_MAX) } finally { if (bmp.close) bmp.close() }
 }
