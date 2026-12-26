@@ -336,6 +336,7 @@ export const useUI = create((set, get) => ({
     return { id, close, lock: v => set(s => ({ sheets: s.sheets.map(x => x.id === id ? { ...x, locked: v } : x) })) }
   },
   closeSheet(id) { set(s => ({ sheets: s.sheets.filter(x => x.id !== id) })) },
+  replaceSheet(id, render) { set(s => ({ sheets: s.sheets.map(x => x.id === id ? { ...x, render } : x) })) },
   closeAll() { set({ sheets: [] }) },
 
   // A toast is 2.2 s of text. With an action (`{ action: 'Undo', onAction }`) it stays 5 s, shows

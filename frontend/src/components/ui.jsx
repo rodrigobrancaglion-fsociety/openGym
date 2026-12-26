@@ -402,6 +402,17 @@ export function Section({ title, footer, children, className = '', tour }) {
 /** How long a value may be and still sit beside a row's title and subtitle on a phone. */
 export const VALUE_BESIDE_MAX = 14
 
+// Actions in a sheet use the same grouped rows as the workout menus.
+export function ActionList({ items }) {
+  return <div className="menu-group grouped"><div className="list menu-list">
+    {items.map(({ icon, label, sub, danger, accent, onClick }, i) => <button key={i} type="button"
+      className={'item menu-item' + (danger ? ' danger' : '') + (accent ? ' accent' : '')} onClick={onClick}>
+      {icon && <span className="lrow-i"><Icon name={icon} /></span>}
+      <span className="grow"><span className="tt">{label}</span>{sub && <span className="ss">{sub}</span>}</span>
+    </button>)}
+  </div></div>
+}
+
 export function Row({ icon, iconTint, title, subtitle, value, accessory = 'none', onClick, danger, children, className = '', tour }) {
   const Tag = onClick ? 'button' : 'div'
   // A worded value on a row that also has a subtitle ("Wie die Arbeitssätze" beside "Pause vor der

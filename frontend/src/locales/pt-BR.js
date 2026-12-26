@@ -4,6 +4,14 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  'Unlink all codes from this exercise?': 'Desvincular todos os códigos deste exercício?',
+  'QR and NFC codes': 'Códigos QR e NFC',
+  'Add {0} to this workout?': 'Adicionar {0} a este treino?',
+  'Use {0}?': 'Usar {0}?',
+  'This code will be linked to the exercise.': 'Este código será vinculado ao exercício.',
+  'Link and add': 'Vincular e adicionar',
+  'Link exercise': 'Vincular exercício',
+  'Use exercise': 'Usar exercício',
   // --- Community: someone else's routine or exercise says it is community-made (Discord 12-11) ---
   "Made by someone in the community, not by a coach. Train within your limits.": "Feito por alguém da comunidade, não por um treinador. Treine dentro dos seus limites.",
   // --- Home: change today's plan in rotation mode (#1974) ---
@@ -1765,7 +1773,9 @@ export const PT_BR_OVERRIDES = {
   'Scan it with the camera or import a photo.': 'Escaneie com a câmera ou importe uma foto.',
   'Import a photo of your membership card or scan it with the camera. No extra app needed at the gym, just open this screen.': 'Importe uma foto do seu cartão de sócio ou escaneie com a câmera. Nada de outro app na academia, é só abrir esta tela.',
   'Scan or import a code first': 'Primeiro escaneie ou importe um código',
+  'Processing QR code…': 'Processando código QR…',
   'Could not read that image': 'Não foi possível ler essa imagem',
+  'Reading the photo took too long. Try a closer photo.': 'A leitura da foto demorou demais. Tente uma foto mais próxima.',
   'Camera permission is needed to scan. Enable it in Settings.': 'É necessária a permissão da câmera para escanear. Ative-a nos Ajustes.',
   'Scanning is not available on this device.': 'O escaneamento não está disponível neste dispositivo.',
   'Could not start the scanner': 'Não foi possível iniciar o scanner',

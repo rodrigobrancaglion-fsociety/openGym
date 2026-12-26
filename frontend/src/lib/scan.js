@@ -61,7 +61,17 @@ export async function scanCode(opts = {}) {
 // path, decode, then delete the temp file. Returns the first barcode, or null if none was found.
 export async function importCodeFromImage(file) {
   if (!file) return null
-  if (await webScanner()) return (await import('./scan-web.js')).importCodeFromImageWeb(file)
+  if (await webScanner()) return (await import('./photo-worker-client.js')).importPhoto(file)
+  // Prefer ML Kit in native builds. A photo it cannot open or decode can
+  // still be read by the same local jsQR/ZXing pipeline used on the Web.
+  try {
+    const code = await importNativePhoto(file)
+    if (code) return code
+  } catch { /* try the browser readers */ }
+  return (await import('./photo-worker-client.js')).importPhoto(file)
+}
+
+async function importNativePhoto(file) {
   const { BarcodeScanner } = await import('@capacitor-mlkit/barcode-scanning')
   const { Filesystem, Directory } = await import('@capacitor/filesystem')
 

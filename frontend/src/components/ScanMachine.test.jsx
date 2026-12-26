@@ -125,8 +125,8 @@ describe('scan a machine, route mode', () => {
     whichExerciseSheet({ ids: ['0151', '0150'], live, onExercise: () => {} })
     await open()
     // The open one comes first, and only the other has the tick.
-    const rows = [...host.querySelectorAll('.lrow')]
-    expect(rows.map(r => !!r.querySelector('.lrow-k'))).toEqual([false, true])
+    const rows = [...host.querySelectorAll('.menu-item')].slice(0, 2)
+    expect(rows.map(r => !!r.querySelector('[data-icon="check"]'))).toEqual([false, true])
   })
 
   it('a reader that does not start says so, and Try again starts it again', async () => {

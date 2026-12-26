@@ -6,6 +6,7 @@ import { builtinIndex, normalizeIndex, searchRoutines, compactEntry, entryToBund
 import { validatePlan } from '../../../api/coach/core/validate.js'
 import { nativeFetch } from './capacitor-fetch.js'
 import { useStore } from '../store/useStore.js'
+import { routineIndexUrl } from './routine-index-url.js'
 
 const CACHE = 'og_routines_index_v1'
 const TTL_MS = 24 * 3600000
@@ -13,9 +14,7 @@ let memo = null
 
 /** The index address in force: the server's, '' or 'off' for none, else the default. */
 export function indexUrl(config = useStore.getState().config) {
-  const set = config?.coach?.routinesUrl
-  if (set === 'off' || set === '') return null
-  return typeof set === 'string' && /^https:\/\//.test(set) ? set : DEFAULT_INDEX_URL
+  return routineIndexUrl(config)
 }
 
 const store = () => { try { return globalThis.localStorage || null } catch { return null } }

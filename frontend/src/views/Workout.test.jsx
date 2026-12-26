@@ -95,6 +95,7 @@ vi.mock('../sheets.jsx', () => ({
   exercisePicker: mocks.exercisePicker,
   exConfigSheet: mocks.exConfigSheet,
   exerciseDetailSheet: vi.fn(),
+  MachineCodeButton: () => null,
   finishWorkout: vi.fn(),
   finishWorkoutSheet: vi.fn(),
   exitWorkoutEdit: vi.fn(),

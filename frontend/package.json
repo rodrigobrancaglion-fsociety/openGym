@@ -25,6 +25,7 @@
     "@capacitor/local-notifications": "^8.0.0",
     "@capacitor/share": "^8.0.0",
     "@capacitor/splash-screen": "^8.0.2",
+    "@zxing/library": "^0.21.3",
     "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
     "lean-qr": "^2.7.4",

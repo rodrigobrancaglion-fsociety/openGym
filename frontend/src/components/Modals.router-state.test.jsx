@@ -39,6 +39,22 @@ afterEach(async () => {
 })
 
 describe('a sheet\'s history entry', () => {
+  it('replacing a scanner with its camera and cancelling returns to the workout', async () => {
+    let replace, cancel
+    await act(async () => {
+      useUI.getState().openSheet(close => { replace = close.replace; return null })
+    })
+    const entry = history.state
+    await act(async () => {
+      replace(close => { cancel = close; return null })
+    })
+    expect(history.state).toEqual(entry)
+    const back = popped()
+    await act(async () => { cancel(); await back })
+    expect(location.hash).toBe('#/workout')
+    expect(state).toEqual({ from: 'routine' })
+    expect(useUI.getState().sheets).toHaveLength(0)
+  })
   it('keeps the page\'s router state', async () => {
     await act(async () => { useUI.getState().openSheet(() => null) })
     expect(history.state.openGymSheet).toBe(true)

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { generate } from 'lean-qr'
-import { decodeImageData } from './scan-web.js'
+import { decodeImageData, photoRegions } from './scan-web.js'
 import { encodeBars } from './barcode.js'
+import { decodeQrFallback } from './qr-fallback.js'
 
 // Round trip through the two libraries the browser path relies on: lean-qr draws a code (the
 // same renderer the card view uses), jsQR reads it back. Pixels are built by hand from
@@ -24,6 +25,11 @@ function rasterize(code, scale = 4, quiet = 4) {
 }
 
 describe('decodeImageData', () => {
+  it('reads QR pixels with the fallback decoder too', async () => {
+    const value = 'liftio://machine/test-123'
+    expect(await decodeQrFallback(rasterize(generate(value)))).toBe(value)
+    expect(await decodeQrFallback({ data: new Uint8ClampedArray(64 * 64 * 4).fill(255), width: 64, height: 64 })).toBeNull()
+  })
   it('reads back a code lean-qr generated', async () => {
     const value = 'MEMBER-0042-FITZONE'
     const hit = await decodeImageData(rasterize(generate(value)))
@@ -52,5 +58,16 @@ describe('decodeImageData', () => {
     expect(await decodeImageData(blank)).toBeNull()
     expect(await decodeImageData(null)).toBeNull()
     expect(await decodeImageData({ data: null, width: 1, height: 1 })).toBeNull()
+  })
+})
+
+describe('photoRegions', () => {
+  it('covers the center and edges of a portrait photo without leaving the image', () => {
+    const regions = photoRegions(1284, 2778)
+    expect(regions[0]).toEqual({ x: 192, y: 939, side: 900 })
+    expect(regions).toContainEqual({ x: 0, y: 939, side: 900 })
+    for (const { x, y, side } of regions) {
+      expect(x >= 0 && y >= 0 && x + side <= 1284 && y + side <= 2778).toBe(true)
+    }
   })
 })

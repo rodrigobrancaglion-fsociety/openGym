@@ -963,6 +963,9 @@ h4.sec{
 /* One long word (a German custom name) wraps instead of pushing the star off the screen. */
 .exdetail-name{min-width:0;overflow-wrap:anywhere}
 .fav-btn.on{color:var(--gold-ink)}
+.exercise-header-actions{gap:4px;flex:none}
+.machine-code-btn{color:var(--grey)}
+.machine-code-btn.connected{color:var(--blue)}
 /* Exercise cards (S.exerciseView 'cards', ExerciseViewToggle): the Library, the picker and the
    muscle explorer as a grid of pictures with the name underneath — two across on a phone, more
    as the page or sheet widens. The id-prefixed selectors outrank the desktop rules further down
@@ -990,6 +993,11 @@ h4.sec{
 .search-row>.ex-view-btn{width:46px;height:auto;border-radius:10px;background:var(--surface-2);font-size:var(--fs-title3)}
 :root[data-theme="light"] .search-row>.ex-view-btn{background:rgba(118,118,128,.12)}
 .search-row>.ex-view-btn.on,:root[data-theme="light"] .search-row>.ex-view-btn.on{background:var(--acc-soft);color:var(--acc-ink)}
+.qr-processing{display:flex;align-items:center;justify-content:center;gap:12px;padding:24px 8px;color:var(--acc-ink)}
+.qr-processing-icon{position:relative;display:grid;place-items:center;width:38px;height:38px;color:var(--acc)}
+.qr-processing-icon::before{content:"";position:absolute;inset:0;border:2px solid var(--surface-2);border-top-color:var(--acc);border-radius:50%;animation:qr-spin .8s linear infinite}
+@keyframes qr-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.qr-processing-icon::before{animation:none}}
 
 /* ---------------------------------------------------------------- chips -- */
 .chips{

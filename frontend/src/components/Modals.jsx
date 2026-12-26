@@ -153,7 +153,10 @@ function Sheet({ sheet }) {
   }, [])
   const dialog = { role: 'dialog', 'aria-modal': 'true', tabIndex: -1 }
 
-  const close = () => closeSheet(sheet.id)
+  // A multi-step sheet can change its contents without spending another browser history entry.
+  const close = Object.assign(() => closeSheet(sheet.id), {
+    replace: render => useUI.getState().replaceSheet(sheet.id, render),
+  })
   // Full screen, on black: a photo or video opened from a workout (WorkoutMedia.jsx). No
   // backdrop to tap, no drag to dismiss — the viewer has its own close button, and back closes
   // it like any sheet.
